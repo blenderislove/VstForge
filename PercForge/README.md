@@ -296,6 +296,10 @@ harder picks harder recorded takes (brighter, fuller), softer picks softer ones.
 crescendo over your own MIDI or e-drums, automate **Play Harder** in your DAW (REAPER: the track's envelope button).
 For generated grooves there is also **Same level / Getting harder / Getting softer** in the beat generator.
 
+**Snare buzz.** On a real kit the snare wires rattle a little whenever the kick or a tom is hit. **Snare buzz** at the
+top of the Mixer adds that (0 = off): a short buzz that follows how hard the kick or tom was hit, played through the
+snare bus. Picking a starting kit sets it to 0.35 if you never set it.
+
 **Separate outputs (mix the drums in your DAW).** PercForge has 8 stereo outputs: 1 = main, 2 = Kick, 3 = Snare,
 4 = Toms, 5 = Hats, 6 = Cymbals, 7 = Perc, 8 = Room (Space). The **Main / Out n** button under each bus name (and
 **Room: ...** at the top) sends that bus to its own output instead of the main one. In REAPER: on the PercForge track

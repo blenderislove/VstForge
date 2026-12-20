@@ -1190,6 +1190,9 @@ public:
         // "Play harder": the whole kit and each bus (kick, snare...) hit harder or softer, which picks harder or softer
         // recorded takes too, not just a louder copy
         velocity = std::clamp (velocity * (1.0f + harder + busHarder[(size_t) std::clamp (prm.bus, 0, kNumBuses - 1)]), 0.02f, 1.0f);
+        // the snare's wires answer the kick and the toms (sympathetic buzz), a little later and much quieter
+        if (snareBuzz > 0.0f && (prm.bus == 0 || prm.bus == 2))
+            buzzKick += snareBuzz * std::pow (velocity, 1.5f) * (prm.bus == 0 ? 1.0f : 0.55f);
         const int plate = realCymbals ? plateOf (p) : 0;
         if (prm.choke > 0)
             for (int o = 0; o < kNumPads; ++o)
@@ -1238,6 +1241,48 @@ public:
         hitCounter[(size_t) p].fetch_add (1);
     }
 
+    // sympathetic snare buzz: band-passed noise (the wires) shaken at the snare head's rate (~190 Hz), swelling in
+    // ~4 ms and dying in ~80 ms, into the snare bus (so the snare's EQ, compressor and room shape it too)
+    float buzzKick = 0.0f, buzzEnv = 0.0f, buzzPhase = 0.0f;
+    float buzzBp1[2] {}, buzzBp2[2] {}, buzzHp[2] {};
+    uint32_t buzzSeed = 0x2545f491u;
+    void renderBuzz (int c)
+    {
+        if (buzzKick <= 0.0f && buzzEnv < 1e-6f) return;
+        const float fs = (float) sr;
+        const float att = 1.0f - std::exp (-1.0f / (0.004f * fs)), dec = std::exp (-1.0f / (0.08f * fs));
+        const float g = std::tan (kPi * 3800.0f / fs), k = 1.1f;   // band-pass around 3.8 kHz
+        const float a1 = 1.0f / (1.0f + g * (g + k)), hp = 1.0f - std::exp (-2.0f * kPi * 900.0f / fs);
+        const float sendAmt = pads[1].space;
+        for (int i = 0; i < c; ++i)
+        {
+            // the kick's push builds the rattle quickly, then it rings off
+            const float target = buzzKick;
+            buzzEnv += (target - buzzEnv) * att;
+            buzzKick *= dec;
+            buzzEnv *= 0.99995f;
+            buzzPhase += 190.0f / fs;
+            if (buzzPhase >= 1.0f) buzzPhase -= 1.0f;
+            const float shake = 0.55f + 0.45f * std::sin (2.0f * kPi * buzzPhase);
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                buzzSeed = buzzSeed * 1664525u + 1013904223u;
+                const float n = (float) (int32_t) buzzSeed * (1.0f / 2147483648.0f);
+                // TPT state-variable band-pass
+                const float v1 = a1 * (buzzBp1[ch] + g * (n - buzzBp2[ch]));
+                const float v2 = buzzBp2[ch] + g * v1;
+                buzzBp1[ch] = 2.0f * v1 - buzzBp1[ch];
+                buzzBp2[ch] = 2.0f * v2 - buzzBp2[ch];
+                buzzHp[ch] += (v1 - buzzHp[ch]) * hp;
+                const float y = (v1 - buzzHp[ch] * 0.5f) * buzzEnv * shake * 0.05f;
+                (ch == 0 ? busL : busR)[1][i] += y;
+                (ch == 0 ? sendL : sendR)[i] += y * sendAmt;
+            }
+        }
+        busUsed[1] = true;
+        if (buzzEnv < 1e-6f && buzzKick < 1e-6f) { buzzEnv = buzzKick = 0.0f; }
+    }
+
     // which cymbal a pad plays (pads that share one ring together): 0 = not a cymbal, kHatPlate = the hi-hat
     static constexpr int kHatPlate = 1;
     static int plateOf (int pad)
@@ -1259,6 +1304,7 @@ public:
     float strokeVariation = 1.0f;   // 0 = every cymbal stroke the same (tests, renders)
     bool realCymbals = true;
     float harder = 0.0f;                          // -0.5 .. 0.5: every hit softer / harder
+    float snareBuzz = 0.0f;                       // 0 .. 1: how much the snare wires buzz with the kick and toms
     std::array<float, kNumBuses> busHarder {};    // the same per bus        // false = the old behaviour (A/B renders): every hit its own full tail
     const Voice& voiceAt (int pad, int v) const { return voices[(size_t) pad][(size_t) v]; }   // tests
 
@@ -1320,6 +1366,7 @@ public:
                 }
                 padReduction[(size_t) p].store (st.reductionDb(), std::memory_order_relaxed);
             }
+            renderBuzz (c);
             // group busses: EQ, compressor, level, pan, room send (all neutral by default = straight through)
             for (int b = 0; b < kNumBuses; ++b)
             {

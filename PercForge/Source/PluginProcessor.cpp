@@ -120,6 +120,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PercForgeProcessor::createLa
     global ("harder", "Play Harder", -50.0f, 50.0f, 0.0f, "%", 2);
     for (int b = 0; b < perc::kNumBuses; ++b)
         global (busParamId (b, "harder").toRawUTF8(), (String (perc::busName (b)) + " Harder").toRawUTF8(), -50.0f, 50.0f, 0.0f, "%", 2);
+    // appended: the snare wires buzz along with the kick and toms (0 = off, as before; starting kits set some)
+    global ("snareBuzz", "Snare Buzz", 0.0f, 1.0f, 0.0f, "", 2);
 
     return { params.begin(), params.end() };
 }
@@ -152,6 +154,7 @@ PercForgeProcessor::PercForgeProcessor()
     masterRaw     = apvts.getRawParameterValue ("master");
     glueRaw       = apvts.getRawParameterValue ("glue");
     harderRaw     = apvts.getRawParameterValue ("harder");
+    buzzRaw       = apvts.getRawParameterValue ("snareBuzz");
     for (int b = 0; b < perc::kNumBuses; ++b)
         busHarderRaw[(size_t) b] = apvts.getRawParameterValue (busParamId (b, "harder"));
     micRaw[0] = apvts.getRawParameterValue ("micClose");
@@ -466,6 +469,7 @@ void PercForgeProcessor::syncParams()
     engine.spaceLevel = spaceLevelRaw->load();
     engine.glue       = glueRaw->load();
     engine.harder     = harderRaw->load() * 0.01f;
+    engine.snareBuzz  = buzzRaw->load();
     for (int b = 0; b < perc::kNumBuses; ++b)
         engine.busHarder[(size_t) b] = busHarderRaw[(size_t) b]->load() * 0.01f;
     for (int m = 0; m < 3; ++m)   // -40 = off

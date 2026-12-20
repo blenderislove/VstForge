@@ -297,6 +297,9 @@ private:
         for (int s = 0; s < realkits::kNumSlots; ++s)
             choice[(size_t) s] = rc.pieces[(size_t) s];
         proc.buildKit (choice, allSlots);
+        // a real kit: the snare wires answer the kick and toms (only if the snare buzz was never set)
+        if (auto* buzz = proc.apvts.getParameter ("snareBuzz"); buzz != nullptr && buzz->getValue() == 0.0f)
+            buzz->setValueNotifyingHost (0.35f);
         refresh();
     }
 

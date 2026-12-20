@@ -1225,8 +1225,36 @@ static void testPlayHarder()
            "play harder: the kit and each bus hit harder or softer", harder / base);
 }
 
+// the snare wires buzz with a kick (and toms), not with a hi-hat; it dies away; 0 = exactly as before
+static void testSnareBuzz()
+{
+    auto run = [] (float buzz, int pad)
+    {
+        auto ePtr = std::make_unique<Engine>();
+        auto& e = *ePtr;
+        e.prepare (48000.0);
+        e.snareBuzz = buzz;
+        e.pads[0].bus = 0;   // kick bus
+        e.pads[4].bus = 3;   // hats bus
+        e.triggerPad (pad, 0.9f);
+        std::vector<float> L (48000), R (48000);
+        e.render (L.data(), R.data(), 48000);
+        return L;
+    };
+    auto diff = [] (const std::vector<float>& a, const std::vector<float>& b, int from, int to)
+    {
+        double s = 0; for (int i = from; i < to; ++i) s += (a[(size_t) i] - b[(size_t) i]) * (a[(size_t) i] - b[(size_t) i]);
+        return std::sqrt (s / (to - from));
+    };
+    const auto kick0 = run (0.0f, 0), kick1 = run (1.0f, 0), hat0 = run (0.0f, 4), hat1 = run (1.0f, 4);
+    const double early = diff (kick0, kick1, 0, 4800), late = diff (kick0, kick1, 38400, 48000);
+    check (early > 1e-4 && late < early * 0.01, "snare buzz: the wires answer a kick and die away", early);
+    check (diff (hat0, hat1, 0, 48000) < 1e-9, "snare buzz: not from a hi-hat", diff (hat0, hat1, 0, 48000) * 1e6);
+}
+
 int main()
 {
+    testSnareBuzz();
     testPlayHarder();
     testCymbalPlates();
     testDetection ("snare", 40, 0.40f);
