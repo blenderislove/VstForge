@@ -58,7 +58,8 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   some tom accents into tom rimshots (kTomHiRim 50 / kTomMidRim 47 / kFloorRim 58 = the tom rim pads); styles "Metal: death" use explicit kRide + kBell lines (bow and bell as two voices); konnakol: `Hit::say` / `StepHit::say` / `GrooveSeq::Event::say` = static syllable text,
   `konnakolWord(n, i)` (groups 1-9) and `konnakolAt(pulses, steps, step)` (counted in each beat / odd group; long groups in
   eighths); konnakol styles (`Style::konnakol`, group "Konnakol") fill with `playKonnakol`: a tihai (3P + 2G = n + 1, the
-  last stroke = the band's 1) or 5/7/3 groupings, each syllable on its own drum (`syllableDrum`); GroovesView draws a
+  last stroke = the band's 1) or 5/7/3 groupings, each syllable on its own drum (`syllableDrum`); `Style::konnakolVoice` 1 = fills on the snare (accent/rimshot + graded ghosts, Thom = kick); `Style::sayGroup` n > 0 =
+  syllables count in n-step groups running across bars, and short lines run across bars too (5s over 4); GroovesView draws a
   "Say" lane (toggle `sayButton`, user setting `showKonnakol`), StepEditor a "Say" row; `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
   velocity, hands flam around the kick; tests of written patterns set `live = false`); `Settings::crescendo` (-1..1 over the section); song text has 19 fields (older: live off, no crescendo); `Settings::part` (Part: Intro, Verse, Chorus, Bridge =
   half-time, Breakdown, Outro = last hit, Count-in = sticks) changes how any style plays; GroovesView "Make a whole song" (9-, 12- and

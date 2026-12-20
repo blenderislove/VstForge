@@ -929,7 +929,7 @@ static void testBeatGen()
             for (const auto& ln : st[(size_t) i].lines)
             {
                 const int len = (int) std::strlen (ln.steps);
-                everyStyleFits = everyStyleFits && (len < st[(size_t) i].steps ? st[(size_t) i].steps % len == 0 : len % st[(size_t) i].steps == 0);
+                everyStyleFits = everyStyleFits && (st[(size_t) i].sayGroup > 0 || (len < st[(size_t) i].steps ? st[(size_t) i].steps % len == 0 : len % st[(size_t) i].steps == 0));   // running groups (5s over 4) cross the bars
                 if (! everyStyleFits) { std::printf ("   style %s line %s\n", st[(size_t) i].name, ln.steps); break; }
             }
         check (everyStyleFits, "time signatures: every style's lines fit its bar");

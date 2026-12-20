@@ -327,7 +327,9 @@ under the notes and lights up the one being played, and Edit steps shows how eac
 the groove along. The "Konnakol" styles also fill in konnakol: a tihai (one phrase played three times with equal
 gaps, its last stroke landing on the 1 with the band) or groupings of 5s and 7s across the beat, each syllable on
 its own drum (Ta = snare, Ka/Ki = high tom, Di/Gi = mid tom, Mi/Na = floor tom, Thom = kick). There are odd-meter
-ones too: misra chapu (7/8) and khanda chapu (5/8).
+ones too: misra chapu (7/8) and khanda chapu (5/8). The "Konnakol snare" styles put the phrase on the snare: each group's
+Ta an accent (a rimshot at the loudest), the other syllables ghost notes shaded by syllable, Thom on the kick; threes,
+fives and sevens run across the barline (and are counted that way in the Say lane).
 
 **Separate outputs (mix the drums in your DAW).** PercForge has 8 stereo outputs: 1 = main, 2 = Kick, 3 = Snare,
 4 = Toms, 5 = Hats, 6 = Cymbals, 7 = Perc, 8 = Room (Space). The **Main / Out n** button under each bus name (and

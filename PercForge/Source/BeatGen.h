@@ -52,6 +52,8 @@ struct Style
     const char* groups = nullptr;   // odd meters: the pulse groups in eighths ("223" = 2+2+3); none = every beat
     float feel = 0.0f;         // where the style sits: > 0 laid back (snare late), < 0 pushed (on top); 0 = from its group
     bool konnakol = false;     // fills are konnakol phrases: tihais (a phrase three times, landing on 1) or odd groupings
+    int konnakolVoice = 0;     // konnakol fills: 0 = around the kit, 1 = on the snare (accents, ghosts between, Thom = kick)
+    int sayGroup = 0;          // > 0: the syllables count in groups of this many steps running across the bars (5s over 4)
 };
 
 // where a style sits against the beat (beats the snare moves; + = late): its own, or its group's habit
@@ -371,6 +373,27 @@ inline const std::vector<Style>& styles()
         { "Konnakol metal: fives on the double kick", "Konnakol", 16, 150, kChina,
           { { kKick, "x" }, { kSnare, "X....X....X....X....X....X....X." }, { kCym, "x...x...x...x...x...x...x...x..." } },
           0.0f, false, false, false, true, true, 4, 4, nullptr, 0.0f, true },
+        // konnakol on the snare: the phrase is the snare part (accents on each group's Ta, ghosts between), the fills
+        // are snare phrases too
+        { "Konnakol snare: Ta Ka Di Mi ghosts", "Konnakol", 16, 92, kHat,
+          { { kKick, "x.....x...x....." }, { kSnare, "gogoXgoggogoXgog" }, { kCym, "x.x.x.x.x.x.x.x." } },
+          0.0f, false, false, false, false, false, 4, 4, nullptr, 0.0f, true, 1 },
+        { "Konnakol snare: Ta Ki Ta (threes over four)", "Konnakol", 16, 96, kHat,
+          { { kKick, "x...............x...........x..................x................" },
+            { kSnare, "XgoXgoXgoXgoXgoXgoXgoXgoXgoXgoXgoXgoXgoXgoXgoXgo" }, { kCym, "x...x...x...x..." } },
+          0.0f, false, false, false, false, false, 4, 4, nullptr, 0.0f, true, 1, 3 },
+        { "Konnakol snare: Ta Di Gi Na Thom (fives over four)", "Konnakol", 16, 100, kHat,
+          { { kKick, "....x" }, { kSnare, "Xgog." }, { kCym, "x.x." } },
+          0.0f, false, false, false, false, false, 4, 4, nullptr, 0.0f, true, 1, 5 },
+        { "Konnakol snare: sevens (Ta Ki Ta Ta Ka Di Mi)", "Konnakol", 16, 100, kRide,
+          { { kKick, "x......" }, { kSnare, "XgoXgog" }, { kCym, "x...x...x...x..." } },
+          0.0f, false, false, false, false, false, 4, 4, nullptr, 0.0f, true, 1, 7 },
+        { "Konnakol snare: misra chapu (7/8)", "Konnakol", 14, 112, kHat,
+          { { kKick, "x.....x...x..." }, { kSnare, "XgoXgogXgoXgog" }, { kCym, "x.x.x.x.x.x.x." } },
+          0.0f, false, false, false, false, false, 7, 8, "322", 0.0f, true, 1 },
+        { "Konnakol snare metal: fives over the double kick", "Konnakol", 16, 140, kChina,
+          { { kKick, "x" }, { kSnare, "Xgogg" }, { kCym, "x...x...x...x..." } },
+          0.0f, false, false, false, true, true, 4, 4, nullptr, 0.0f, true, 1, 5 },
     };
     return s;
 }
@@ -759,7 +782,8 @@ inline std::vector<Hit> generate (const Settings& set)
             const int b = bar % lineBars;
             for (int s = 0; s < steps; ++s)
             {
-                const int i = len < steps ? s % len : b * steps + s;
+                // a style that counts in groups across the bars (5s over 4) keeps its short lines running across them too
+                const int i = len < steps ? (st.sayGroup > 0 ? (bar * steps + s) % len : s % len) : b * steps + s;
                 const float v = i < len ? velocityOf (ln.steps[i]) : 0.0f;
                 if (v > 0.0f) h.push_back ({ s, ln.note == kCym ? cym : ln.note, v, 0.0 });
             }
@@ -1022,6 +1046,17 @@ inline std::vector<Hit> generate (const Settings& set)
                 for (int i = 0; i < count; ++i)
                 {
                     const char* say = konnakolWord (size, i);
+                    if (st.konnakolVoice == 1)
+                    {
+                        // on the snare: the phrase's first stroke an accent (a rimshot when it is the loudest), the
+                        // rest ghosts shaded by syllable (Ka/Ki lightest), Thom on the kick
+                        const std::string sy (say);
+                        if (sy == "Thom") { fh.push_back ({ at + i * unit, kKick, 0.9f, say }); continue; }
+                        const float v = i == 0 ? accent : sy == "Ka" || sy == "Ki" ? 0.26f : sy == "Ta" ? 0.5f : 0.36f;
+                        fh.push_back ({ at + i * unit, i == 0 && accent > 0.85f ? (int) kRim : (int) kSnare, v, say });
+                        if (i == 0) fh.push_back ({ at, kKick, 0.75f });
+                        continue;
+                    }
                     const float v = i == 0 ? accent : (64.0f + 30.0f * (float) i / (float) size) / 127.0f;
                     fh.push_back ({ at + i * unit, syllableDrum (say), v, say });
                     if (i == 0 && ! st.metal) fh.push_back ({ at, kKick, 0.8f });
@@ -1343,6 +1378,7 @@ inline std::vector<Hit> generate (const Settings& set)
         auto sayAt = [&] (int step) -> const char*
         {
             for (const auto& y : h) if (y.step == step && y.sub == 0.0 && y.say != nullptr) return y.say;
+            if (st.sayGroup > 0) return konnakolWord (st.sayGroup, (bar * steps + step) % st.sayGroup);
             return konnakolAt (pulses, steps, step);
         };
         for (const auto& x : h)
