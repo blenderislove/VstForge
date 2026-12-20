@@ -169,10 +169,13 @@ PercForgeEditor::PercForgeEditor (PercForgeProcessor& p)
     kitView.setDrummerShown ((bool) proc.apvts.state.getProperty ("showDrummer", true));
     kitView.onDrummerShown = [this] (bool on) { proc.apvts.state.setProperty ("showDrummer", on, nullptr); };
     kitView.setMulticam ((bool) proc.apvts.state.getProperty ("kitMulticam", false));
+    kitView.setOverlays ((bool) proc.apvts.state.getProperty ("kitNames", true), (bool) proc.apvts.state.getProperty ("kitHits", true));
     kitView.onPlay = [this] { grooves.togglePlay(); };
     kitView.onViewChanged = [this]
     {
         proc.apvts.state.setProperty ("kitMulticam", kitView.isMulticam(), nullptr);
+        proc.apvts.state.setProperty ("kitNames", kitView.namesShown(), nullptr);
+        proc.apvts.state.setProperty ("kitHits", kitView.hitsShown(), nullptr);
     };
     for (int i = 0; i < perc::kNumPads; ++i)
         lastHits[(size_t) i] = proc.getHitCount (i);

@@ -188,6 +188,58 @@ int main (int argc, char** argv)
         if (footBad){ std::printf ("drummer: FAILED (feet)\n"); return 1; }
     }
 
+    // feeling it: soft jazz on the ride only nods; a loud rock beat bangs the head and twirls a stick after a crash;
+    // a double-kick run flat out spins the head round
+    {
+        auto play = [&] (std::vector<Ev> ev, double until, float& maxBang, float& maxSpin, int& twirls, bool& ok)
+        {
+            Drummer d;
+            d.place (kit);
+            for (const auto& p : kPieces) d.aim (kit.objs[(size_t) kit.findObject (p.name)], p.kind, p.pad, p.pad2, p.pad3);
+            size_t k = 0;
+            maxBang = maxSpin = 0.0f;
+            for (double t = 0.0; t < until; t += 1.0 / 60.0)
+            {
+                while (k < ev.size() && ev[k].t <= t) { d.strike (ev[k].pad, ev[k].vel, ev[k].t); ++k; }
+                d.update (t);
+                maxBang = std::max (maxBang, d.headBang());
+                maxSpin = std::max (maxSpin, d.headSpin());
+                ok = ok && finite (d.mesh());
+            }
+            twirls = d.twirls();
+        };
+        std::vector<Ev> jazz, rock, metal;
+        for (int i = 0; i < 24; ++i) jazz.push_back ({ 0.2 + i * 0.4, 12, 0.4f });
+        for (int i = 0; i < 48; ++i)   // 8ths at 120, kick on 1 and 3, snare on 2 and 4, a crash and a gap after bar 4
+        {
+            const double t = 0.2 + i * 0.25;
+            if (i >= 32 && i < 36) continue;
+            rock.push_back ({ t, i % 16 == 0 ? 10 : 4, 0.85f });
+            if (i % 4 == 0) rock.push_back ({ t, 0, 0.95f });
+            if (i % 4 == 2) rock.push_back ({ t, 1, 0.95f });
+        }
+        for (int i = 0; i < 96; ++i)   // 16th double kicks at 180, crashes on the beat, snare on 2 and 4
+        {
+            const double t = 0.2 + i * 60.0 / 180.0 / 4.0;
+            metal.push_back ({ t, 0, 0.95f });
+            if (i % 4 == 0) metal.push_back ({ t, i % 8 == 4 ? 1 : 11, 0.95f });
+        }
+        std::stable_sort (rock.begin(), rock.end(), [] (const Ev& a, const Ev& b) { return a.t < b.t; });
+        float jb, js, rb, rs, mb, ms;
+        int jt, rt, mt;
+        bool ok = true;
+        play (jazz, 10.0, jb, js, jt, ok);
+        play (rock, 13.0, rb, rs, rt, ok);
+        play (metal, 9.0, mb, ms, mt, ok);
+        std::printf ("  feel: jazz bang %.0f deg spin %.2f twirls %d | rock bang %.0f deg spin %.2f twirls %d | metal spin %.2f\n",
+                     jb * 57.3f, js, jt, rb * 57.3f, rs, rt, ms);
+        if (! ok || jb > 0.12f || jt != 0 || rb < 0.25f || rt < 1 || rs > 0.2f || ms < 0.7f)
+        {
+            std::printf ("drummer: FAILED (feel)\n");
+            return 1;
+        }
+    }
+
     // the views: the free camera (yaw pitch), or --multicam: the four close-ups in a 2 x 2 grid
     const int w = 960, h = 600;
     bool multicam = false;
