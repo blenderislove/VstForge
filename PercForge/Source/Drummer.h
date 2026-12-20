@@ -160,7 +160,8 @@ public:
             case LeftKick:  leftKick = { now, v }; usedLeftKick = true; lastKickT = now; lastKickLeft = true; return;
             case HatFoot:
                 hatClosed = 1.0f;
-                if (now - leftKick.t >= kLeftFootStays && leftOnKick < 0.5f) hatChick = { now, v };   // the left foot is on the kick: the hat just stays closed
+                // a hat stroke calls the left foot straight back from the second kick pedal (unless it kicked just now)
+                if (now - leftKick.t >= 0.1) { hatCalled = now; hatChick = { now, v }; }
                 return;
             case RightHand: case LeftHand: case EitherHand: break;
         }
@@ -304,7 +305,8 @@ private:
     std::array<Lock, kLocks> locks;
     bool hairInit = false, hairMoving = false;
     bool usedLeftKick = false, placed = false, posed = false;
-    static constexpr double kLeftFootStays = 1.4;   // seconds the left foot stays on the second pedal after its last kick
+    static constexpr double kLeftFootStays = 0.45;   // seconds the left foot stays on the second pedal after its last kick
+    double hatCalled = -100.0;                       // the last hi-hat pedal stroke: the left foot goes back for it
     double lastKickT = -100.0;
     std::array<double, 24> ahead {};   // expected kick times
     int nAhead = 0;
@@ -389,8 +391,10 @@ private:
         };
         kickAngle = pedal (rightFoot, 22.0f);
         kick2Angle = pedal (leftKick, 22.0f);
-        const float lk = now - leftKick.t < kLeftFootStays || runComing (now) ? 1.0f : 0.0f;
-        leftOnKick += (lk - leftOnKick) * smooth (lk > leftOnKick ? 0.04f : 0.35f);
+        const bool calledBack = hatCalled > leftKick.t && ! runComing (now);
+        const float lk = ! calledBack && (now - leftKick.t < kLeftFootStays || runComing (now)) ? 1.0f : 0.0f;
+        // a quick hop between the pedals (a drummer's foot gets there in well under a tenth of a second)
+        leftOnKick += (lk - leftOnKick) * smooth (lk > leftOnKick ? 0.022f : 0.035f);
         {
             float target = hatTargetAngle();
             const double t = now - hatChick.t;
@@ -494,7 +498,8 @@ private:
         }
 
         // legs: hips to the pedals, knees up and a little out
-        const V3 leftHeel = hatHeel + (kick2Heel - hatHeel) * leftOnKick;
+        // the foot lifts on its way over
+        const V3 leftHeel = hatHeel + (kick2Heel - hatHeel) * leftOnKick + up() * (0.07f * U * std::sin (kPi * std::clamp (leftOnKick, 0.0f, 1.0f)));
         const float leftAngle = hatFootAngle + (kick2Angle - hatFootAngle) * leftOnKick;
         const V3 heels[2] { kickHeel, leftHeel };
         const float angles[2] { kickAngle, leftAngle };
@@ -525,24 +530,44 @@ private:
         if (u.y < 0) u = u * -1.0f;
     }
     // where a lock starts on the scalp (ang around the head, 0 = the back; height = elevation, pi/2 = the crown) and
-    // how it hangs at rest: over the scalp and down, parted away from the face
-    V3 scalpCentre() const { return P.head + up() * (0.02f * U) - P.headFwd * (0.01f * U); }
+    // how it hangs at rest: over the hair cap and down, parted away from the face. Every point keeps its own thickness
+    // off the cap and the skull, so no strand sinks into the head.
+    V3 capCentre() const { return P.head + up() * (0.042f * U) - P.headFwd * (0.032f * U); }
+    static float lockRadius (int i) { return (0.026f - 0.006f * (float) i); }
+    void keepOffHead (V3& p, int i) const
+    {
+        const float r = lockRadius (i) * U;
+        auto out = [&] (V3 c, float rr)
+        {
+            const V3 e = p - c;
+            const float el = len (e);
+            if (el < rr && el > 1e-6f) p = c + e * (rr / el);
+        };
+        out (capCentre(), 0.1f * U + r);
+        out (P.head - up() * (0.03f * U) - P.headFwd * (0.005f * U), 0.097f * U + r);
+        // the face: nothing hangs in front of it; a strand there is moved to the side
+        V3 f, l, u;
+        headFrame (f, l, u);
+        const V3 e = p - P.head;
+        const float side = dot (e, l), halfFace = 0.07f * U + r;
+        if (dot (e, f) > -0.01f * U && std::abs (side) < halfFace && dot (e, u) < 0.06f * U)
+            p = p + l * ((side >= 0.0f ? halfFace : -halfFace) - side);
+    }
     void lockRest (const Lock& k, V3 rest[kLockPts]) const
     {
         V3 f, l, u;
         headFrame (f, l, u);
         const V3 around = l * std::sin (k.ang) - f * std::cos (k.ang);
         const V3 radial = norm (around * std::cos (k.height) + u * std::sin (k.height));
-        rest[0] = scalpCentre() + radial * (0.1f * U);
+        rest[0] = capCentre() + radial * (0.1f * U + 0.6f * lockRadius (0) * U);
         // the way it falls: outward (never forward over the face) and down
         V3 h = around - f * (std::max (0.0f, dot (around, f)) * 1.8f);
         if (len (h) < 1e-3f) h = f * -1.0f;
         const V3 dir = norm (norm (h) * 0.55f - up() * 1.0f);
         for (int i = 1; i < kLockPts; ++i)
         {
-            const V3 p = rest[i - 1] + dir * (kLockSeg * U);
-            const V3 e = p - scalpCentre();
-            rest[i] = len (e) < 0.112f * U ? scalpCentre() + norm (e) * (0.112f * U) : p;   // lying on the head
+            rest[i] = rest[i - 1] + dir * (kLockSeg * U);
+            keepOffHead (rest[i], i);   // lying on the head
         }
     }
     static constexpr float kLockSeg = 0.06f;
@@ -556,9 +581,9 @@ private:
             for (int k = 0; k < kLocks; ++k)
             {
                 auto& lk = locks[(size_t) k];
-                if (k < 5)       { lk.height = 1.15f; lk.ang = 2.0f * kPi * (float) k / 5.0f; }
-                else if (k < 14) { lk.height = 0.65f; lk.ang = 2.0f * kPi * (float) (k - 5) / 9.0f + 0.2f; }
-                else             { lk.height = 0.12f; lk.ang = -1.75f + 3.5f * (float) (k - 14) / 7.0f; }
+                if (k < 5)       { lk.height = 1.2f;  lk.ang = -2.4f + 4.8f * (float) k / 4.0f; }
+                else if (k < 14) { lk.height = 0.6f;  lk.ang = -2.3f + 4.6f * (float) (k - 5) / 8.0f; }
+                else             { lk.height = 0.0f;  lk.ang = -1.9f + 3.8f * (float) (k - 14) / 7.0f; }
                 V3 rest[kLockPts];
                 lockRest (lk, rest);
                 for (int i = 0; i < kLockPts; ++i) lk.p[i] = lk.prev[i] = rest[i];
@@ -590,14 +615,14 @@ private:
                         V3 d = lk.p[i] - lk.p[i - 1];
                         const float l = len (d);
                         if (l > 1e-6f) lk.p[i] = lk.p[i - 1] + d * (kLockSeg * U / l);
-                        // out of the head and off the shoulders
+                        // off the head and the face, and off the shoulders
+                        keepOffHead (lk.p[i], i);
                         auto keepOut = [&] (V3 c, float r)
                         {
                             const V3 e = lk.p[i] - c;
                             const float el = len (e);
                             if (el < r && el > 1e-6f) lk.p[i] = c + e * (r / el);
                         };
-                        keepOut (scalpCentre(), 0.11f * U);
                         keepOut (chestBall, 0.2f * U);
                     }
                 for (int i = 1; i < kLockPts; ++i) moved = std::max (moved, len (lk.p[i] - lk.prev[i]));
@@ -833,7 +858,7 @@ private:
         // the locks: tapering strands from the scalp
         for (const auto& lk : locks)
             for (int i = 0; i + 1 < kLockPts; ++i)
-                capsule (lk.p[i], lk.p[i + 1], (0.03f - 0.007f * (float) i) * U, (0.023f - 0.007f * (float) i) * U, Hair, 4);
+                capsule (lk.p[i], lk.p[i + 1], lockRadius (i) * U, lockRadius (i + 1) * U, Hair, 4);
         // arms: deltoids, short sleeves, forearms, fists around the sticks
         for (int i = 0; i < 2; ++i)
         {
