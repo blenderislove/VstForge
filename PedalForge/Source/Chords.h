@@ -57,6 +57,9 @@ inline const std::vector<Shape>& shapes()
     return s;
 }
 
+// how many bits are set (portable: MSVC has no __builtin_popcount)
+inline int countBits (unsigned v) { int n = 0; for (; v != 0; v &= v - 1) ++n; return n; }
+
 struct Note { int midi; float strength; };
 
 struct Result
@@ -76,7 +79,7 @@ inline void nameChord (int pcs, int bass, Result& r)
     r.bass = bass;
     r.root = -1;
     r.chord = false;
-    const int count = __builtin_popcount ((unsigned) pcs);
+    const int count = countBits ((unsigned) pcs);
     if (count == 0) { r.name.clear(); return; }
     if (count == 1) { r.root = bass; r.name = kNoteNames[bass]; return; }
     int bestRoot = -1, bestShape = -1, bestScore = -1000000;
