@@ -312,7 +312,7 @@ private:
     float kickAngle = 0.4f, kick2Angle = 0.4f, hatFootAngle = 0.1f, leftOnKick = 0.0f;
     std::array<V3, 2> tips {};
     Mesh m;
-    enum Mat { Skin, Shirt, Jeans, Shoe, Hair, Stick, Metal, Chrome, Felt, Seat, NumMats };
+    enum Mat { Skin, Shirt, Jeans, Shoe, Hair, Stick, Metal, Chrome, Felt, Seat, Eye, Belt, Sole, NumMats };
 
     static V3 up() { return { 0, 1, 0 }; }
     static V3 fwd() { return { 0, 0, 1 }; }
@@ -349,7 +349,7 @@ private:
     {
         V3 pelvis, chest, neck, head, shoulder[2], elbow[2], hand[2], tip[2];
         V3 hip[2], knee[2], ankle[2], toe[2];
-        V3 headFwd;
+        V3 headFwd, spine { 0, 1, 0 };
     } P;
 
     // a run of three or more quick kicks starts within the next half second
@@ -431,17 +431,20 @@ private:
 
         // body
         const float nodNow = nod.vel * std::exp (-(float) std::max (0.0, now - nod.t) / 0.09f);
-        P.pelvis = seat + up() * (0.10f * U);
-        const V3 spine = norm (up() * (0.50f * U) + torsoLean + fwd() * (nodNow * 0.03f * U));
+        // sitting on the sit bones, a little back of upright (about 13 degrees), relaxed rather than stiff
+        P.pelvis = seat + up() * (0.11f * U) - fwd() * (0.01f * U);
+        const V3 spine = norm (up() * (0.50f * U) - fwd() * (0.115f * U) + torsoLean + fwd() * (nodNow * 0.03f * U));
+        P.spine = spine;
         P.chest = P.pelvis + spine * (0.44f * U);
         const V3 across = norm (cross (spine, fwd()) * -1.0f);   // toward the drummer's left
         const V3 sideL = norm (right() * -1.0f - spine * dot (right() * -1.0f, spine));
         (void) across;
         for (int i = 0; i < 2; ++i)
-            P.shoulder[i] = P.chest + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.19f * U) - spine * (0.03f * U);
+            P.shoulder[i] = P.chest + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.20f * U) - spine * (0.035f * U) - fwd() * (0.005f * U);
         P.neck = P.chest + spine * (0.07f * U);
+        // the head comes forward of the leaning-back body and looks down at the kit
         P.headFwd = norm (tilt (fwd(), up() * -1.0f, deg (14.0f) + nodNow * 0.5f));
-        P.head = P.neck + spine * (0.11f * U) + P.headFwd * (0.005f * U);
+        P.head = P.neck + up() * (0.115f * U) + fwd() * (0.035f * U);
 
         // arms: two bones, elbows out and down
         for (int i = 0; i < 2; ++i)
@@ -460,9 +463,21 @@ private:
             const float along = (a * a - b * b + dl * dl) / (2.0f * dl);
             const float hgt = std::sqrt (std::max (0.0f, a * a - along * along));
             // the elbow hangs down beside the body, a little out (not winged out at hand height, nor behind the back)
-            const V3 pole0 = norm (sideL * ((i == 0 ? -1.0f : 1.0f) * 0.35f) + up() * -1.0f + fwd() * -0.1f);
-            const V3 pole = norm (pole0 - ax * dot (pole0, ax));
-            P.elbow[i] = s + ax * along + pole * hgt;
+            // the elbow hangs down beside the body, a little out; if that would put it inside the chest (a hand crossing
+            // to the far side), it swings further out until the upper arm clears the body
+            const float side = i == 0 ? -1.0f : 1.0f;
+            V3 elbow {};
+            for (float out = 0.45f; out <= 2.01f; out += 0.25f)
+            {
+                const V3 pole0 = norm (sideL * (side * out) + up() * -1.0f + fwd() * -0.1f);
+                const V3 pole = norm (pole0 - ax * dot (pole0, ax));
+                elbow = s + ax * along + pole * hgt;
+                // distance from the spine line (pelvis -> chest)
+                const V3 rel = elbow - P.pelvis;
+                const V3 offAxis = rel - spine * dot (rel, spine);
+                if (len (offAxis) > 0.215f * U && dot (offAxis, sideL) * side > 0.0f) break;
+            }
+            P.elbow[i] = elbow;
             P.hand[i] = hnd;
             // an arm that falls a little short still lands the stick (it slides in the hand, up to 15 %)
             const V3 st = tipAt[i] - hnd;
@@ -513,6 +528,9 @@ private:
         add ("chrome", { 0.8f, 0.8f, 0.8f }, Material::Chrome);
         add ("felt", { 0.85f, 0.85f, 0.82f }, Material::Head);
         add ("seat", { 0.03f, 0.03f, 0.03f }, Material::Hardware);
+        add ("eye", { 0.01f, 0.01f, 0.012f }, Material::Painted, 0.6f);
+        add ("belt", { 0.09f, 0.05f, 0.025f }, Material::Painted, 0.3f);
+        add ("sole", { 0.75f, 0.73f, 0.68f }, Material::Head);
     }
 
     void addVertex (V3 p, V3 n) { m.pos.push_back (p); m.nrm.push_back (norm (n)); }
@@ -608,13 +626,50 @@ private:
         capsule (head + right() * (0.025f * U), head - right() * (0.025f * U), 0.025f * U, 0.025f * U, Felt, 8);
     }
 
+    // a short cylinder from a to b (flat ends with a small rounded edge): the throne's cushion
+    void cylinder (V3 a, V3 b, float r, int mat, int sides = 20)
+    {
+        const V3 ax = norm (b - a);
+        const V3 u = norm (std::abs (ax.y) < 0.9f ? cross (ax, up()) : cross (ax, fwd()));
+        const V3 w = cross (ax, u);
+        const float bev = std::min (r * 0.15f, len (b - a) * 0.3f);
+        const int c0 = (int) m.pos.size();
+        addVertex (a, ax * -1.0f);
+        addVertex (b, ax);
+        auto ring = [&] (V3 c, float rr, V3 n0)
+        {
+            const int base = (int) m.pos.size();
+            for (int k = 0; k < sides; ++k)
+            {
+                const float t = 2.0f * kPi * (float) k / (float) sides;
+                const V3 rad = u * std::cos (t) + w * std::sin (t);
+                addVertex (c + rad * rr, norm (rad + n0));
+            }
+            return base;
+        };
+        const int r0 = ring (a, r - bev, ax * -1.5f), r1 = ring (a + ax * bev, r, { 0, 0, 0 });
+        const int r2 = ring (b - ax * bev, r, { 0, 0, 0 }), r3 = ring (b, r - bev, ax * 1.5f);
+        const int rings[4] { r0, r1, r2, r3 };
+        for (int k = 0; k < sides; ++k)
+        {
+            const int k1 = (k + 1) % sides;
+            addTri (c0, r0 + k1, r0 + k, mat);
+            addTri (c0 + 1, r3 + k, r3 + k1, mat);
+            for (int q = 0; q < 3; ++q)
+            {
+                addTri (rings[q] + k, rings[q] + k1, rings[q + 1] + k1, mat);
+                addTri (rings[q] + k, rings[q + 1] + k1, rings[q + 1] + k, mat);
+            }
+        }
+    }
+
     void build()
     {
         m.pos.clear(); m.nrm.clear(); m.tris.clear();
-        // throne
+        // throne: a round padded cushion on a post and three legs
         const V3 seatTop = seat + up() * (0.02f * U);
-        capsule (seatTop - up() * (0.03f * U), seatTop, 0.17f * U, 0.17f * U, Seat, 16);
-        capsule ({ seat.x, floorY + 0.02f * U, seat.z }, seatTop - up() * (0.03f * U), 0.02f * U, 0.02f * U, Chrome, 8);
+        cylinder (seatTop - up() * (0.075f * U), seatTop, 0.165f * U, Seat);
+        capsule ({ seat.x, floorY + 0.02f * U, seat.z }, seatTop - up() * (0.07f * U), 0.02f * U, 0.02f * U, Chrome, 8);
         for (int i = 0; i < 3; ++i)
         {
             const float ang = 2.0f * kPi * (float) i / 3.0f + 0.5f;
@@ -630,28 +685,64 @@ private:
             box (hatHeel + d * (0.14f * U) + up() * (0.02f * U), right() * (0.04f * U), up() * (0.008f * U), d * (0.14f * U), Metal);
         }
 
-        // legs
+        const V3 sp = P.spine, sideL = norm (cross (sp, fwd()) * -1.0f);   // toward the drummer's left
+        const V3 back = norm (cross (sideL, sp));                             // out of the drummer's back
+        // legs: thighs from the hips, knees, calves tapering to the ankles, sneakers with a white sole
         for (int i = 0; i < 2; ++i)
         {
-            capsule (P.hip[i], P.knee[i], 0.085f * U, 0.065f * U, Jeans);
-            capsule (P.knee[i], P.ankle[i], 0.06f * U, 0.045f * U, Jeans);
-            capsule (P.ankle[i] - fwd() * (0.04f * U), P.toe[i], 0.045f * U, 0.04f * U, Shoe);
+            capsule (P.hip[i], P.knee[i], 0.088f * U, 0.062f * U, Jeans, 12);
+            capsule (P.knee[i], P.ankle[i], 0.06f * U, 0.042f * U, Jeans, 12);
+            const V3 fd = norm (P.toe[i] - P.ankle[i]);
+            const V3 heel = P.ankle[i] - fwd() * (0.045f * U) - up() * (0.02f * U);
+            capsule (heel, P.toe[i] - fd * (0.02f * U), 0.045f * U, 0.04f * U, Shoe, 10);
+            const V3 sideF = norm (cross (fd, up()));
+            box ((heel + P.toe[i]) * 0.5f - up() * (0.035f * U), sideF * (0.046f * U), up() * (0.012f * U),
+                 (P.toe[i] - heel) * 0.55f, Sole);
         }
-        // body
-        capsule (P.hip[0], P.hip[1], 0.10f * U, 0.10f * U, Jeans);
-        capsule (P.pelvis + up() * (0.02f * U), P.chest - (P.chest - P.pelvis) * 0.12f, 0.15f * U, 0.17f * U, Shirt, 12);
-        capsule (P.shoulder[0], P.shoulder[1], 0.065f * U, 0.065f * U, Shirt);
-        capsule (P.chest, P.neck + (P.head - P.neck) * 0.3f, 0.045f * U, 0.045f * U, Skin);
-        capsule (P.head, P.head + up() * (0.001f * U), 0.105f * U, 0.105f * U, Skin, 12);
-        capsule (P.head + up() * (0.02f * U) - P.headFwd * (0.025f * U), P.head + up() * (0.021f * U) - P.headFwd * (0.025f * U),
-                 0.107f * U, 0.107f * U, Hair, 12);
-        // arms and sticks
+        // seat: the hips and two glutes resting on the cushion (not sunk into it)
+        const V3 hipMid = (P.hip[0] + P.hip[1]) * 0.5f;
+        capsule (P.hip[0], P.hip[1], 0.095f * U, 0.095f * U, Jeans, 12);
         for (int i = 0; i < 2; ++i)
         {
-            capsule (P.shoulder[i], P.elbow[i], 0.055f * U, 0.045f * U, Shirt);
-            capsule (P.elbow[i], P.hand[i], 0.04f * U, 0.032f * U, Skin);
-            capsule (P.hand[i], P.hand[i] + up() * (0.001f * U), 0.042f * U, 0.042f * U, Skin, 8);
+            const V3 g = hipMid + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.07f * U) + back * (0.06f * U);
+            const V3 gc { g.x, seatTop.y + 0.072f * U, g.z };
+            capsule (gc - sideL * (0.012f * U), gc + sideL * (0.012f * U), 0.07f * U, 0.07f * U, Jeans, 12);
+        }
+        // torso: waist, belt, a ribcage wider than the waist (the back muscles as two tubes out to the shoulders)
+        const V3 waist = P.pelvis + sp * (0.06f * U), mid = P.pelvis + sp * (0.25f * U);
+        cylinder (P.pelvis + sp * (0.045f * U), P.pelvis + sp * (0.075f * U), 0.137f * U, Belt, 16);
+        capsule (waist, mid, 0.13f * U, 0.145f * U, Shirt, 14);
+        capsule (mid, P.chest - sp * (0.02f * U), 0.15f * U, 0.16f * U, Shirt, 14);
+        for (int i = 0; i < 2; ++i)
+            capsule (mid + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.05f * U) + back * (0.02f * U), P.shoulder[i] - sp * (0.02f * U),
+                     0.085f * U, 0.07f * U, Shirt, 12);
+        capsule (P.shoulder[0], P.shoulder[1], 0.07f * U, 0.07f * U, Shirt, 12);
+        // neck and head: an egg of a skull, jaw, nose, ears, eyes, hair swept back
+        const V3 hf = P.headFwd, hs = norm (cross (up(), hf)) * -1.0f;   // head forward, head's left
+        capsule (P.chest + sp * (0.02f * U), P.head - up() * (0.06f * U), 0.05f * U, 0.045f * U, Skin, 10);
+        capsule (P.head - up() * (0.03f * U) - hf * (0.005f * U), P.head + up() * (0.035f * U) - hf * (0.012f * U), 0.095f * U, 0.09f * U, Skin, 14);
+        capsule (P.head - up() * (0.055f * U) + hf * (0.045f * U), P.head - up() * (0.07f * U) + hf * (0.055f * U), 0.05f * U, 0.035f * U, Skin, 10);
+        capsule (P.head - up() * (0.005f * U) + hf * (0.088f * U), P.head - up() * (0.03f * U) + hf * (0.103f * U), 0.016f * U, 0.012f * U, Skin, 6);
+        for (int i = 0; i < 2; ++i)
+        {
+            const float sd = i == 0 ? -1.0f : 1.0f;
+            capsule (P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U), P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U) - up() * (0.02f * U),
+                     0.022f * U, 0.018f * U, Skin, 6);   // ears
+            capsule (P.head + hs * (sd * 0.036f * U) + hf * (0.083f * U) + up() * (0.012f * U),
+                     P.head + hs * (sd * 0.036f * U) + hf * (0.083f * U) + up() * (0.013f * U), 0.011f * U, 0.011f * U, Eye, 6);
+        }
+        // hair: a cap over the top and back, a fringe falling forward
+        capsule (P.head + up() * (0.05f * U) - hf * (0.045f * U), P.head + up() * (0.03f * U) - hf * (0.06f * U), 0.093f * U, 0.093f * U, Hair, 14);
+        capsule (P.head + up() * (0.105f * U) + hf * (0.0f * U), P.head + up() * (0.09f * U) + hf * (0.05f * U), 0.045f * U, 0.03f * U, Hair, 8);
+        // arms: deltoids, short sleeves, forearms, fists around the sticks
+        for (int i = 0; i < 2; ++i)
+        {
+            const V3 ua = P.elbow[i] - P.shoulder[i];
+            capsule (P.shoulder[i], P.shoulder[i] + ua * 0.45f, 0.068f * U, 0.058f * U, Shirt, 12);
+            capsule (P.shoulder[i] + ua * 0.4f, P.elbow[i], 0.05f * U, 0.042f * U, Skin, 10);
+            capsule (P.elbow[i], P.hand[i] - norm (P.hand[i] - P.elbow[i]) * (0.035f * U), 0.042f * U, 0.03f * U, Skin, 10);
             const V3 dir = norm (P.tip[i] - P.hand[i]);
+            capsule (P.hand[i] - dir * (0.02f * U), P.hand[i] + dir * (0.025f * U), 0.036f * U, 0.034f * U, Skin, 8);
             capsule (P.hand[i] - dir * ((0.41f - kStickFront) * U), P.tip[i], 0.0085f * U, 0.006f * U, Stick, 6);
         }
     }
