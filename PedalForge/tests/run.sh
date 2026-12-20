@@ -38,6 +38,7 @@ build -pthread boardtest.cpp -o bin/boardtest && run boardtest
 build tunertest.cpp -o bin/tunertest && run tunertest
 build htest.cpp    -o bin/htest     && run htest
 build chordtest.cpp -o bin/chordtest && run chordtest
+build -pthread -I../../common guitartest.cpp -o bin/guitartest && run guitartest
 build chordnametest.cpp -o bin/chordnametest && run chordnametest
 build rhythmtest.cpp -o bin/rhythmtest && run rhythmtest
 build routing.cpp  -o bin/routing   && run routing

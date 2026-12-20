@@ -8,6 +8,8 @@
 #include "BoardLayout.h"
 #include "PolyTuner.h"
 #include "Chords.h"
+#include "GuitarEar.h"
+#include "Guitarist.h"
 #include "Skins.h"
 #include "PedalFace.h"
 
@@ -139,6 +141,40 @@ private:
     double lastHeard = -100.0;
 };
 
+// The PLAYER screen: a guitarist who plays along with the input (strums, chord shapes, solos) and feels it, like
+// PercForge's drummer. Over the board, like the tuner. Its own Timer reads the tuner feed as it comes (GuitarEar.h).
+class PlayerView : public juce::Component, private juce::Timer
+{
+public:
+    explicit PlayerView (PedalForgeProcessor& p);
+    ~PlayerView() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void visibilityChanged() override;
+    std::function<void()> onClose;
+private:
+    void timerCallback() override;
+    void heard (const guitar::Heard& h, double now);
+    void render();
+    static double now() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
+    PedalForgeProcessor& proc;
+    perc3d::Guitarist player;
+    guitar::Ear ear;
+    std::vector<float> fresh;
+    uint32_t readPos = 0;
+    double rate = 0.0;
+    juce::Image frame;
+    bool dirty = true, handCam = false, soloMode = false, lastDown = false;
+    perc3d::V3 handTarget {};
+    fingering::Fingering shape;
+    int base = 5, noteString = 2, lastNote = -1;
+    double lastChordT = -100.0, lastStrokeT = -100.0;
+    juce::String chordName;
+    std::vector<float> depth;
+    std::vector<std::uint32_t> pixels;
+    juce::TextButton wideButton { "Player" }, handButton { "Hand" }, closeButton { "Done" };
+};
+
 class TunerView : public juce::Component, private juce::Timer
 {
 public:
@@ -217,6 +253,7 @@ private:
     BoardView boardView { *this };
     LibraryPanel library { *this };
     TunerView tunerView { proc };
+    PlayerView playerView { proc };
     ChordView chordView { proc };
     SnapshotBar snapshotBar { proc };
     std::map<int, std::unique_ptr<PedalTile>> tiles;                   // by slot
@@ -251,6 +288,7 @@ private:
     juce::TextButton presetPrev { "<" }, presetNext { ">" };
     juce::Label presetHint;
     juce::TextButton tunerButton { "TUNER" };
+    juce::TextButton playerButton { "PLAYER" };
     juce::TextButton skinButton { "SKIN" };
     juce::ToggleButton cpuButton { "Show CPU use" };
     int cpuTicks = 0;

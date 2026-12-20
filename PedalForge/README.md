@@ -134,6 +134,22 @@ on/off, and patch cables run between the pedals in chain order.
 **Show CPU use** (under the board) puts a small reading on each pedal: how much of one processor core it takes
 (an FX Loop includes the plugin inside it). Orange from 5 %, red from 15 %. The choice is remembered.
 
+## PLAYER: a guitarist who plays along
+
+Press **PLAYER** in the header and a guitarist takes the stage over the board (the same long-haired guy as PercForge's
+drummer). He listens to your guitar and plays what you play:
+- every pick stroke moves his pick across the strings: whole strums for chords (down on the beat, up in between),
+  one string at a time for single notes;
+- the chord you strum shows as a real shape on his neck (an open chord, or a barre at the right fret, picked by the
+  bass note you played) and in the chord box at the top left;
+- solos: each note goes on the string and fret nearest his hand, so his hand slides up and down the neck with you;
+  hammer-ons and slides move the finger without the pick;
+- he feels it: a nod when you play softly, a headbang when it gets loud, his head spinning round when you chug hard
+  and fast, the neck up for solos, and an arm windmill after a big chord you let ring.
+
+**Player** shows all of him, **Hand** zooms in on the hand on the neck. **Done** (or PLAYER again) goes back to the
+board. He only reads the input, so the sound is never touched.
+
 ## Dimmed controls
 A control that has no effect in the current setting is dimmed and locked, and hovering it tells you why
 (for example Delay Time while Sync is on, Spread in plain Stereo mode, Pre-delay on the Spring reverb,

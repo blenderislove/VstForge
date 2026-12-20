@@ -923,6 +923,251 @@ void ChordView::paint (juce::Graphics& g)
     g.drawFittedText (shown.isEmpty() ? juce::String ("-") : shown, t, juce::Justification::centred, 1, 0.6f);
 }
 
+// =====================================================================  PlayerView
+
+PlayerView::PlayerView (PedalForgeProcessor& p) : proc (p)
+{
+    handCam = skins::settings()->getBoolValue ("playerHand", false);
+    auto setup = [this] (juce::TextButton& b, const char* tip)
+    {
+        b.setTooltip (tip);
+        addAndMakeVisible (b);
+    };
+    setup (wideButton, "See the whole player");
+    setup (handButton, "Close up on the hand on the neck: the chord shapes and the notes of a solo");
+    setup (closeButton, "Back to the pedalboard");
+    for (auto* b : { &wideButton, &handButton })
+    {
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (4711);
+        b->setColour (juce::TextButton::buttonOnColourId, Colours::accent.darker (0.2f));
+    }
+    (handCam ? handButton : wideButton).setToggleState (true, juce::dontSendNotification);
+    wideButton.onClick = [this] { handCam = handButton.getToggleState(); skins::settings()->setValue ("playerHand", handCam); dirty = true; };
+    handButton.onClick = wideButton.onClick;
+    closeButton.onClick = [this] { if (onClose) onClose(); };
+}
+
+PlayerView::~PlayerView()
+{
+    stopTimer();
+    proc.setPlayerListening (false);
+}
+
+void PlayerView::visibilityChanged()
+{
+    proc.setPlayerListening (isVisible());
+    if (isVisible())
+    {
+        readPos = proc.tunerWritten();   // only what comes from now on
+        rate = 0.0;
+        dirty = true;
+        startTimerHz (60);
+    }
+    else stopTimer();
+}
+
+void PlayerView::resized()
+{
+    auto top = getLocalBounds().reduced (12, 10).removeFromTop (28);
+    closeButton.setBounds (top.removeFromRight (80));
+    top.removeFromRight (16);
+    handButton.setBounds (top.removeFromRight (80));
+    top.removeFromRight (4);
+    wideButton.setBounds (top.removeFromRight (80));
+    dirty = true;
+}
+
+void PlayerView::heard (const guitar::Heard& h, double t)
+{
+    using guitar::Heard;
+    auto playNote = [&] (int midi)
+    {
+        if (midi < 38 || midi == lastNote) return;
+        const auto f = fingering::forNote (midi, base, noteString);
+        base = f.base;
+        noteString = f.lowestString();
+        lastNote = midi;
+        player.fret (f, t, true);
+        chordName = chords::kNoteNames[midi % 12];
+    };
+    switch (h.type)
+    {
+        case Heard::Stroke:
+        {
+            // strums go down on the beat and up between (a quick one after another alternates)
+            const bool down = t - lastStrokeT > 0.32 ? true : ! lastDown;
+            lastDown = down;
+            lastStrokeT = t;
+            const bool chord = ! soloMode && t - lastChordT < 2.5;
+            if (chord)
+            {
+                const float lo = (float) shape.lowestString(), hi = (float) shape.highestString();
+                if (down) player.stroke (t, h.vel, lo, hi, true);
+                else player.stroke (t, h.vel * 0.85f, hi, std::max (lo, hi - 3.0f), true);
+            }
+            else
+            {
+                const float s = (float) noteString;
+                player.stroke (t, h.vel, s, down ? s : s - 0.001f, false);
+            }
+            break;
+        }
+        case Heard::Note:
+            if (soloMode || t - lastChordT > 1.2) playNote (h.midi);
+            break;
+        case Heard::Chord:
+            soloMode = false;
+            lastChordT = t;
+            lastNote = -1;
+            shape = fingering::forChord (h.root, h.pcs, h.midi);
+            base = shape.base;
+            player.fret (shape, t, false);
+            chordName = juce::String (h.name);
+            break;
+        case Heard::NotChord:
+            soloMode = true;
+            playNote (h.midi);
+            break;
+    }
+}
+
+void PlayerView::timerCallback()
+{
+    const double t = now();
+    if (rate <= 0.0)
+    {
+        rate = proc.tunerRate();
+        ear.prepare (rate);
+    }
+    fresh.resize (4096);
+    std::vector<guitar::Heard> got;
+    for (int n; (n = proc.tunerReadNew (readPos, fresh.data(), (int) fresh.size())) > 0;)
+    {
+        ear.push (fresh.data(), n, t, got);
+        if (n < (int) fresh.size()) break;
+    }
+    for (const auto& h : got) heard (h, h.t);
+    player.setCloseUp (handCam);
+    if (player.update (t) || dirty)
+    {
+        dirty = false;
+        render();
+        repaint();
+    }
+}
+
+void PlayerView::render()
+{
+    const float scale = juce::jmin (juce::Component::getApproximateScaleFactorForComponent (this), 2.0f);
+    int w = juce::jmax (8, (int) ((float) getWidth() * scale)), h = juce::jmax (8, (int) ((float) getHeight() * scale));
+    // keep a frame under ~1.4 M pixels, so it stays quick on big screens
+    const float shrink = juce::jmin (1.0f, std::sqrt (1.4e6f / (float) (w * h)));
+    w = (int) ((float) w * shrink); h = (int) ((float) h * shrink);
+    perc3d::Camera cam;
+    perc3d::Mesh box;
+    using perc3d::V3;
+    if (handCam)
+    {
+        const auto& G = player.frame();
+        const V3 c = player.handCentre();
+        handTarget = len (handTarget) < 1e-6f ? c : handTarget + (c - handTarget) * 0.25f;   // the camera follows softly
+        const V3 dir = perc3d::norm (G.f + G.a * 0.3f - G.n * 0.15f);
+        cam.target = handTarget;
+        cam.dist = 0.45f;
+        cam.pitch = std::asin (dir.y);
+        cam.yaw = std::atan2 (dir.x, -dir.z);
+        for (int sx : { -1, 1 })
+            for (int sy : { -1, 1 })
+                box.pos.push_back (handTarget + G.n * (0.085f * (float) sx) + G.a * (0.066f * (float) sy));
+    }
+    else
+    {
+        cam.target = { 0.1f, 1.15f, 0.1f };
+        cam.dist = 4.0f;
+        cam.pitch = 0.12f;
+        cam.yaw = std::atan2 (0.3f, -1.0f);
+        for (V3 p : { V3 { -0.6f, 0.4f, 0 }, V3 { 0.8f, 0.4f, 0 }, V3 { -0.6f, 2.05f, 0 }, V3 { 0.8f, 2.05f, 0 } })   // from the knees up
+            box.pos.push_back (p);
+    }
+    cam.fit (box, (float) w, (float) h, 0.03f);
+    perc3d::render (player.mesh(), cam, w, h, 1, pixels, &depth, nullptr, true);
+    // flat colours with an ink line wherever the depth jumps: fingers over fingers still read
+    frame = juce::Image (juce::Image::ARGB, w, h, true);
+    juce::Image::BitmapData bd (frame, juce::Image::BitmapData::writeOnly);
+    for (int y = 0; y < h; ++y)
+    {
+        auto* line = bd.getLinePointer (y);
+        for (int x = 0; x < w; ++x)
+        {
+            const size_t i = (size_t) y * (size_t) w + (size_t) x;
+            const float z = depth[i] > 0.0f ? depth[i] : 1e9f;
+            float jump = 0.0f;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; dx += (dy == 0 ? 2 : 1))
+                {
+                    const int xx = juce::jlimit (0, w - 1, x + dx), yy = juce::jlimit (0, h - 1, y + dy);
+                    const float z2v = depth[(size_t) yy * (size_t) w + (size_t) xx];
+                    const float z2 = z2v > 0.0f ? z2v : 1e9f;
+                    if (z < 1e8f || z2 < 1e8f) jump = juce::jmax (jump, std::abs (z - z2) / juce::jmin (z, z2));
+                }
+            const float k = juce::jlimit (0.0f, 1.0f, (jump - 0.012f) / 0.02f) * 0.85f;
+            const auto v = pixels[i];
+            float a = (float) (v >> 24), r = (float) ((v >> 16) & 255), g = (float) ((v >> 8) & 255), b = (float) (v & 255);
+            if (k > 0.0f)
+            {
+                // over the background the line is black with its own alpha; over the figure, darker colour
+                r *= 1.0f - k; g *= 1.0f - k; b *= 1.0f - k;
+                a = juce::jmax (a, 255.0f * k);
+            }
+            if (a > 0.0f)
+                reinterpret_cast<juce::PixelARGB*> (line + x * bd.pixelStride)->setARGB ((juce::uint8) a, (juce::uint8) r, (juce::uint8) g, (juce::uint8) b);
+        }
+    }
+}
+
+void PlayerView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2e38), r.getCentreX(), r.getY(), juce::Colour (0xff16171c), r.getCentreX(), r.getBottom(), false));
+    g.fillRect (r);
+    if (frame.isValid()) g.drawImage (frame, r, juce::RectanglePlacement::centred);
+    // what he plays: the chord (or note) and its shape on a chord box
+    auto info = getLocalBounds().reduced (18, 12).removeFromLeft (150).removeFromTop (190);
+    g.setColour (Colours::accent);
+    g.setFont (font (30.0f, true));
+    g.drawText (chordName.isEmpty() ? juce::String ("Play!") : chordName, info.removeFromTop (40), juce::Justification::centredLeft);
+    if (chordName.isEmpty()) return;
+    const auto& f = shape;
+    if (soloMode) return;
+    int lo = 99, hi = 0;
+    for (int s = 0; s < 6; ++s) if (f.fret[s] > 0) { lo = juce::jmin (lo, f.fret[s]); hi = juce::jmax (hi, f.fret[s]); }
+    const int first = hi <= 4 ? 1 : lo;
+    auto boxArea = info.withTrimmedTop (18).withWidth (110).withHeight (120).toFloat();
+    const float dx = boxArea.getWidth() / 5.0f, dy = boxArea.getHeight() / 4.0f;
+    g.setColour (juce::Colours::white.withAlpha (0.7f));
+    for (int s = 0; s < 6; ++s) g.drawLine (boxArea.getX() + dx * (float) s, boxArea.getY(), boxArea.getX() + dx * (float) s, boxArea.getBottom(), 1.0f);
+    for (int k = 0; k <= 4; ++k)
+        g.drawLine (boxArea.getX(), boxArea.getY() + dy * (float) k, boxArea.getRight(), boxArea.getY() + dy * (float) k, k == 0 && first == 1 ? 4.0f : 1.0f);
+    g.setFont (font (11.0f, true));
+    if (first > 1) g.drawText (juce::String (first), juce::Rectangle<float> (boxArea.getRight() + 4.0f, boxArea.getY(), 24.0f, dy).toNearestInt(), juce::Justification::centredLeft);
+    for (int s = 0; s < 6; ++s)
+    {
+        const float x = boxArea.getX() + dx * (float) s;
+        if (f.fret[s] < 0) g.drawText ("x", juce::Rectangle<float> (x - 6.0f, boxArea.getY() - 16.0f, 12.0f, 12.0f).toNearestInt(), juce::Justification::centred);
+        else if (f.fret[s] == 0) g.drawEllipse (x - 4.0f, boxArea.getY() - 13.0f, 8.0f, 8.0f, 1.5f);
+        else
+        {
+            const float y = boxArea.getY() + dy * ((float) (f.fret[s] - first) + 0.5f);
+            g.setColour (Colours::accent);
+            g.fillEllipse (x - 8.0f, y - 8.0f, 16.0f, 16.0f);
+            g.setColour (juce::Colours::black);
+            g.drawText (juce::String (f.finger[s]), juce::Rectangle<float> (x - 8.0f, y - 8.0f, 16.0f, 16.0f).toNearestInt(), juce::Justification::centred);
+            g.setColour (juce::Colours::white.withAlpha (0.7f));
+        }
+    }
+}
+
 // =====================================================================  TunerView
 
 static const juce::Identifier kTuningId ("tunerTuning"), kCustomId ("tunerCustom"), kModeId ("tunerMode"),
@@ -1211,8 +1456,20 @@ PedalForgeEditor::PedalForgeEditor (PedalForgeProcessor& p)
     viewport.setScrollBarsShown (true, true, true, true);
     addAndMakeVisible (viewport);
     addAndMakeVisible (library);
+    addChildComponent (playerView);   // under the tuner screen
     addChildComponent (tunerView);
     addAndMakeVisible (chordView);
+    playerButton.setClickingTogglesState (true);
+    playerButton.setTooltip ("A guitarist who plays along with you: your strums, your chord shapes, your solos");
+    playerButton.setColour (juce::TextButton::buttonOnColourId, Colours::accent.darker (0.2f));
+    playerButton.onClick = [this]
+    {
+        playerView.setVisible (playerButton.getToggleState());
+        skins::settings()->setValue ("playerShown", playerButton.getToggleState());
+    };
+    playerView.onClose = [this] { playerButton.setToggleState (false, juce::sendNotification); };
+    addAndMakeVisible (playerButton);
+    playerButton.setToggleState (skins::settings()->getBoolValue ("playerShown", false), juce::sendNotification);
     addAndMakeVisible (snapshotBar);
 
     // presets
@@ -2140,6 +2397,8 @@ void PedalForgeEditor::resized()
     header.removeFromRight (8);
     skinButton.setBounds (header.removeFromRight (64).withSizeKeepingCentre (64, 34));
     header.removeFromRight (8);
+    playerButton.setBounds (header.removeFromRight (84).withSizeKeepingCentre (84, 34));
+    header.removeFromRight (8);
     chordView.setBounds (header.removeFromRight (96).withSizeKeepingCentre (96, 40));
     header.removeFromRight (16);   // keep the preset arrows off the SKIN button in narrow windows
 
@@ -2165,6 +2424,8 @@ void PedalForgeEditor::resized()
     library.setBounds (libraryArea);
     viewport.setBounds (boardArea);
     tunerView.setBounds (libraryArea.getUnion (boardArea));
+    // the library and board strip only: the selected pedal's knobs and the snapshots stay usable below
+    playerView.setBounds (juce::Rectangle<int>::leftTopRightBottom (libraryArea.getX(), boardArea.getY(), boardArea.getRight(), boardArea.getBottom()));
     layoutBoard();
 
     auto pnl = panelArea.reduced (20, 10);

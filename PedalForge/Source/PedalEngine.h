@@ -2165,6 +2165,17 @@ public:
         for (int i = 0; i < n; ++i) out[i] = ring[(w - (uint32_t) n + (uint32_t) i) & (kRing - 1)].load (std::memory_order_relaxed);
         return true;
     }
+    // the samples written since `pos` (UI thread; pos is advanced), at most max; a reader that fell more than half
+    // the ring behind skips ahead
+    int readNew (uint32_t& pos, float* out, int max) const
+    {
+        const uint32_t w = written.load (std::memory_order_acquire);
+        if (w - pos > (uint32_t) (kRing / 2)) pos = w - (uint32_t) std::min (max, kRing / 2);
+        const int n = (int) std::min<uint32_t> (w - pos, (uint32_t) max);
+        for (int i = 0; i < n; ++i) out[i] = ring[(pos + (uint32_t) i) & (kRing - 1)].load (std::memory_order_relaxed);
+        pos += (uint32_t) n;
+        return n;
+    }
     double rate = 8000.0;
     std::atomic<uint32_t> written { 0 };
 private:
