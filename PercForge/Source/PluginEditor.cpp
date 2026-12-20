@@ -257,6 +257,9 @@ PercForgeEditor::PercForgeEditor (PercForgeProcessor& p)
         kitBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
         showMessage ("Loaded " + proc.getProgramName (proc.getCurrentProgram()));
     };
+    mySounds.setTooltip ("Save the whole sound (kit, every pad, mixer, room) under a name, and load it again in any project");
+    mySounds.onClick = [this] { showSoundsMenu(); };
+    addAndMakeVisible (mySounds);
     kitPrev.onClick = [stepKit] { stepKit (-1); };
     kitNext.onClick = [stepKit] { stepKit (1); };
     soundPrev.onClick = [this] { stepSound (-1); };
@@ -412,6 +415,90 @@ void PercForgeEditor::stepSound (int delta)
     proc.auditionPad (selectedPad);
     const auto& t = perc::templates()[(size_t) browseSound];
     showMessage (juce::String (t.category) + ": " + t.name);
+}
+
+juce::File PercForgeEditor::soundsFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("PercForge").getChildFile ("Sounds");
+}
+
+void PercForgeEditor::showSoundsMenu()
+{
+    auto files = soundsFolder().findChildFiles (juce::File::findFiles, false, "*.pfsound");
+    std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+               { return a.getFileNameWithoutExtension().compareNatural (b.getFileNameWithoutExtension()) < 0; });
+    juce::PopupMenu menu, del;
+    menu.addItem (1, "Save this sound...");
+    if (! files.isEmpty())
+    {
+        menu.addSectionHeader ("Load");
+        for (int i = 0; i < files.size(); ++i)
+        {
+            menu.addItem (100 + i, files[i].getFileNameWithoutExtension());
+            del.addItem (1000 + i, files[i].getFileNameWithoutExtension());
+        }
+        menu.addSeparator();
+        menu.addSubMenu ("Delete", del);
+    }
+    menu.addItem (2, "Show the folder");
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&mySounds), [this, files] (int r)
+    {
+        if (r == 1)
+        {
+            nameWindow = std::make_unique<juce::AlertWindow> ("Save this sound", "A name for it (the kit, every pad, the mixer and the room):",
+                                                              juce::MessageBoxIconType::NoIcon);
+            nameWindow->addTextEditor ("name", proc.getProgramName (proc.getCurrentProgram()) + " (mine)");
+            nameWindow->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            nameWindow->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            nameWindow->enterModalState (true, juce::ModalCallbackFunction::create ([this] (int result)
+            {
+                if (result == 1 && nameWindow != nullptr)
+                    saveSoundAs (nameWindow->getTextEditorContents ("name"));
+                nameWindow.reset();
+            }), false);
+        }
+        else if (r == 2)
+        {
+            soundsFolder().createDirectory();
+            soundsFolder().startAsProcess();
+        }
+        else if (r >= 1000 && r - 1000 < files.size())
+        {
+            const auto f = files[r - 1000];
+            if (f.deleteFile()) showMessage ("Deleted " + f.getFileNameWithoutExtension());
+        }
+        else if (r >= 100 && r - 100 < files.size())
+            loadSound (files[r - 100]);
+    });
+}
+
+void PercForgeEditor::saveSoundAs (const juce::String& name)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty()) return;
+    soundsFolder().createDirectory();
+    const auto f = soundsFolder().getChildFile (clean + ".pfsound");
+    juce::MemoryBlock data;
+    proc.getStateInformation (data);
+    if (f.replaceWithData (data.getData(), data.getSize()))
+        showMessage ("Saved sound \"" + clean + "\" (My sounds)");
+    else
+        showMessage ("Could not save " + f.getFullPathName());
+}
+
+void PercForgeEditor::loadSound (const juce::File& f)
+{
+    juce::MemoryBlock data;
+    if (! f.loadFileAsData (data) || data.getSize() == 0)
+    {
+        showMessage ("Could not read " + f.getFileName());
+        return;
+    }
+    proc.setStateInformation (data.getData(), (int) data.getSize());
+    selectPad (selectedPad);
+    setPage (page);
+    repaint();
+    showMessage ("Loaded sound \"" + f.getFileNameWithoutExtension() + "\"");
 }
 
 void PercForgeEditor::showMessage (const juce::String& text)
@@ -658,6 +745,8 @@ void PercForgeEditor::resized()
     kitBox.setBounds (header.removeFromRight (240).reduced (0, 6));
     header.removeFromRight (4);
     kitPrev.setBounds (header.removeFromRight (32).reduced (0, 6));
+    header.removeFromRight (6);
+    mySounds.setBounds (header.removeFromRight (96).reduced (0, 6));
     header.removeFromRight (16);
     for (int i : { pageGrooves, pageMixer, pageBuilder, pageSound, pageDrum })   // right to left: Drum, Sound design, Build kit, Mixer, Grooves
     {

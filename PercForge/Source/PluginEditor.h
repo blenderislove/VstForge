@@ -88,6 +88,13 @@ private:
     juce::ComboBox kitBox, soundBox;
     juce::Label padTitle, statusLabel;
     juce::TextButton kitPrev { "<" }, kitNext { ">" }, soundPrev { "<" }, soundNext { ">" };
+    // My sounds: the whole plugin (kit, every pad, mixer, room) saved as a file and loaded back
+    juce::TextButton mySounds { "My sounds" };
+    std::unique_ptr<juce::AlertWindow> nameWindow;
+    static juce::File soundsFolder();
+    void showSoundsMenu();
+    void saveSoundAs (const juce::String& name);
+    void loadSound (const juce::File& f);
     int browseSound = -1;
     void stepSound (int delta);
     juce::TextButton playButton { "Play" }, mutateButton { "Mutate" }, randomButton { "Random" },

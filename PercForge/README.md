@@ -314,6 +314,11 @@ bell, a slow half-time crush on the china). Styles with ghost notes now also thr
 notes just before a backbeat). The Mixer preset **Death metal: pumping (squashed)** compresses every bus hard and
 the whole kit with the glue, so it breathes with the kick and snare.
 
+**My sounds.** The **My sounds** button at the top saves the whole sound under a name: the kit, every pad, the
+mixer, the room and the bus plugins. Load it again from the same menu in any project (or delete it there). The
+files live in your user folder under `PercForge/Sounds` ("Show the folder" opens it), so you can back them up or
+share them.
+
 **Kick punch.** **Kick punch** at the top of the Mixer (0 = off) lays a deep thump (a short sweep down to about
 48 Hz) and a beater click (around 3.5 kHz) under every kick, before the kick bus EQ and compressor: the extra layer
 metal mixes use so the kick cuts through loud guitars. The Death metal preset turns it up.
