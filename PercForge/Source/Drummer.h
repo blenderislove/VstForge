@@ -230,7 +230,7 @@ public:
         if (! placed) return false;
         const double since = now - lastEvent;
         const bool moving = since < 3.5 || ! posed || std::abs (hatFootAngle - hatTargetAngle()) > 0.003f;
-        if (! moving) return false;
+        if (! moving && ! (hairMoving && since < 6.0)) return false;   // the hair swings out a little longer
         const float dt = posed ? (float) std::clamp (now - lastUpdate, 0.0, 0.1) : 1.0f;
         lastUpdate = now;
         pose (now, dt);
@@ -296,6 +296,13 @@ private:
     std::array<Target, kPads> targets {};
     std::array<Hand, 2> hands {};   // 0 right, 1 left
     Event rightFoot, leftKick, hatChick, nod;
+
+    // hair: locks hanging from the back and sides of the head, each a short chain of points (Verlet: gravity,
+    // swing, keeping its shape, kept out of the head and shoulders). A few dozen points: cheap next to the drawing.
+    static constexpr int kLocks = 12, kLockPts = 4;
+    struct Lock { V3 p[kLockPts], prev[kLockPts]; float ang = 0, height = 0; };
+    std::array<Lock, kLocks> locks;
+    bool hairInit = false, hairMoving = false;
     bool usedLeftKick = false, placed = false, posed = false;
     static constexpr double kLeftFootStays = 1.4;   // seconds the left foot stays on the second pedal after its last kick
     double lastKickT = -100.0;
@@ -445,6 +452,7 @@ private:
         // the head comes forward of the leaning-back body and looks down at the kit
         P.headFwd = norm (tilt (fwd(), up() * -1.0f, deg (14.0f) + nodNow * 0.5f));
         P.head = P.neck + up() * (0.115f * U) + fwd() * (0.035f * U);
+        hair (dt);
 
         // arms: two bones, elbows out and down
         for (int i = 0; i < 2; ++i)
@@ -506,6 +514,82 @@ private:
             const V3 pole = norm (pole0 - ax * dot (pole0, ax));
             P.knee[i] = P.hip[i] + ax * along + pole * hgt;
         }
+    }
+
+    // the head's frame: forward (where it looks), its left, and up through the crown
+    void headFrame (V3& f, V3& l, V3& u) const
+    {
+        f = P.headFwd;
+        l = norm (cross (up(), f)) * -1.0f;
+        u = norm (cross (f, l)) * -1.0f;
+        if (u.y < 0) u = u * -1.0f;
+    }
+    // where a lock starts on the scalp and how it hangs at rest (down, a little out from the head)
+    void lockRest (const Lock& k, V3 rest[kLockPts]) const
+    {
+        V3 f, l, u;
+        headFrame (f, l, u);
+        const V3 out = norm (l * std::sin (k.ang) - f * std::cos (k.ang));
+        rest[0] = P.head + out * (0.088f * U) + u * (k.height * U);
+        const V3 dir = norm (out * 0.45f - up() * 1.0f);
+        for (int i = 1; i < kLockPts; ++i) rest[i] = rest[0] + dir * (kLockSeg * U * (float) i) + out * (0.012f * U * (float) i);
+    }
+    static constexpr float kLockSeg = 0.06f;
+
+    void hair (float dt)
+    {
+        if (! hairInit || dt >= 0.5f)
+        {
+            for (int k = 0; k < kLocks; ++k)
+            {
+                auto& lk = locks[(size_t) k];
+                // around the back and sides of the head, two rows
+                lk.ang = (-1.5f + 3.0f * (float) k / (float) (kLocks - 1));
+                lk.height = k % 2 == 0 ? 0.035f : 0.005f;
+                V3 rest[kLockPts];
+                lockRest (lk, rest);
+                for (int i = 0; i < kLockPts; ++i) lk.p[i] = lk.prev[i] = rest[i];
+            }
+            hairInit = true;
+            hairMoving = false;
+            return;
+        }
+        const int steps = dt > 1.0f / 45.0f ? 2 : 1;
+        const float h = dt / (float) steps;
+        const V3 g = up() * (-9.8f * U * h * h);
+        float moved = 0.0f;
+        const V3 chestBall = P.chest + P.spine * (0.03f * U) - fwd() * (0.02f * U);
+        for (int st = 0; st < steps; ++st)
+            for (auto& lk : locks)
+            {
+                V3 rest[kLockPts];
+                lockRest (lk, rest);
+                lk.p[0] = lk.prev[0] = rest[0];
+                for (int i = 1; i < kLockPts; ++i)
+                {
+                    const V3 v = (lk.p[i] - lk.prev[i]) * 0.9f;   // a little air drag
+                    lk.prev[i] = lk.p[i];
+                    lk.p[i] = lk.p[i] + v + g + (rest[i] - lk.p[i]) * 0.06f;   // gravity, and its own shape
+                }
+                for (int it = 0; it < 2; ++it)
+                    for (int i = 1; i < kLockPts; ++i)
+                    {
+                        V3 d = lk.p[i] - lk.p[i - 1];
+                        const float l = len (d);
+                        if (l > 1e-6f) lk.p[i] = lk.p[i - 1] + d * (kLockSeg * U / l);
+                        // out of the head and off the shoulders
+                        auto keepOut = [&] (V3 c, float r)
+                        {
+                            const V3 e = lk.p[i] - c;
+                            const float el = len (e);
+                            if (el < r && el > 1e-6f) lk.p[i] = c + e * (r / el);
+                        };
+                        keepOut (P.head, 0.105f * U);
+                        keepOut (chestBall, 0.2f * U);
+                    }
+                for (int i = 1; i < kLockPts; ++i) moved = std::max (moved, len (lk.p[i] - lk.prev[i]));
+            }
+        hairMoving = moved > 0.0004f * U;
     }
 
     // ------------------------------------------------------------------ mesh
@@ -734,6 +818,10 @@ private:
         // hair: a cap over the top and back, a fringe falling forward
         capsule (P.head + up() * (0.05f * U) - hf * (0.045f * U), P.head + up() * (0.03f * U) - hf * (0.06f * U), 0.093f * U, 0.093f * U, Hair, 14);
         capsule (P.head + up() * (0.105f * U) + hf * (0.0f * U), P.head + up() * (0.09f * U) + hf * (0.05f * U), 0.045f * U, 0.03f * U, Hair, 8);
+        // the locks: tapering strands from the scalp
+        for (const auto& lk : locks)
+            for (int i = 0; i + 1 < kLockPts; ++i)
+                capsule (lk.p[i], lk.p[i + 1], (0.03f - 0.007f * (float) i) * U, (0.023f - 0.007f * (float) i) * U, Hair, 5);
         // arms: deltoids, short sleeves, forearms, fists around the sticks
         for (int i = 0; i < 2; ++i)
         {
