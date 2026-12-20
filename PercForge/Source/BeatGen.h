@@ -312,6 +312,22 @@ inline const std::vector<Style>& styles()
           { { kKick, "x.......x.x.x.....x.x..." }, { kSnare, ".g..g.X..g...g..g.X..g.g" }, { kCym, "x.xx.xx.xx.x" } }, 0.0f, true },
         { "Gospel chops (16th triplets)", "Funk / Soul", 24, 100, kHat,
           { { kKick, "x.....x..x..x.....x..x.." }, { kSnare, "...X.....g.g..g...X...gg" }, { kCym, "..x.x...x.x...x.x...x.x." } }, 0.0f, true },
+        // death metal: the ride's bow and bell as two voices of one pattern
+        { "Death metal: skank, bell with the snare", "Metal: death", 16, 200, kRide,
+          { { kKick, "x...x...x...x..." }, { kSnare, "..X...X...X...X." }, { kRide, "x...x...x...x..." }, { kBell, "..x...x...x...x." } },
+          0.0f, false, false, false, true, true },
+        { "Death metal: double kick, bow and bell", "Metal: death", 16, 170, kRide,
+          { { kKick, "x" }, { kSnare, "....X.......X..." }, { kRide, "..x.x...x...x.x." }, { kBell, "X.....X...X....." } },
+          0.0f, false, false, false, true, true },
+        { "Death metal: blast, bell on the beat", "Metal: death", 16, 190, kRide,
+          { { kKick, "x." }, { kSnare, ".x" }, { kRide, "..x." }, { kBell, "x..." } },
+          0.0f, false, false, false, true, true },
+        { "Death metal: slow crush (half-time, china)", "Metal: death", 16, 90, kChina,
+          { { kKick, "x" }, { kSnare, "........X......." }, { kCym, "x...x...x...x..." }, { kBell, "..x...x...x...x." } },
+          0.0f, false, false, false, true, true },
+        { "Death metal: gallop on the bell", "Metal: death", 16, 180, kBell,
+          { { kKick, "x.xxx.xxx.xxx.xx" }, { kSnare, "....X.......X..." }, { kCym, "x.x.x.x.x.x.x.x." } },
+          0.0f, false, false, false, true, true },
     };
     return s;
 }
@@ -759,6 +775,22 @@ inline std::vector<Hit> generate (const Settings& set)
                 for (int s = 1; s < steps; ++s)
                     if (! has (s, kSnare) && ! has (s - 1, kSnare) && rng.chance (var * (st.ghosts ? 0.22f : 0.05f)))
                         h.push_back ({ s, kSnare, (30.0f + 14.0f * rng.uniform()) / 127.0f, 0.0 });
+            // drags: two soft grace notes just before a backbeat (a ruff), in styles with ghost notes or played
+            // loosely; their own random stream, so the rest of the pattern stays as it was
+            if ((st.ghosts || (var > 0.5f && ! st.metal && ! st.comp)) && steps % 16 == 0)
+            {
+                Rng grace (set.seed * 2654435761u + (uint32_t) roll * 40503u + (uint32_t) set.style * 17u + 5u);
+                std::vector<int> backbeats;
+                for (const auto& x : h)
+                    if (x.note == kSnare && x.vel > 0.7f && x.sub == 0.0 && onPulse (x.step) && x.step > 0) backbeats.push_back (x.step);
+                for (int s : backbeats)
+                    if (! has (s - 1, kSnare) && grace.chance (var * (st.ghosts ? 0.14f : 0.05f)))
+                    {
+                        const float v = (26.0f + 10.0f * grace.uniform()) / 127.0f;
+                        h.push_back ({ s - 1, kSnare, v, 0.5 });
+                        h.push_back ({ s - 1, kSnare, v * 1.1f, 0.75 });
+                    }
+            }
             if (cymIsHat && rng.chance (var * 0.45f))
             {
                 const int at = spq % 3 == 0 ? steps - spq / 3 : steps - std::max (1, spq / 2);   // the bar's last offbeat opens

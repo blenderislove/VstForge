@@ -109,7 +109,17 @@ inline const Section& mixer()
             "snare.eqLow=3 snare.eqMidFreq=2200 snare.eqMid=4 snare.eqHigh=5 snare.compThresh=-14 snare.compRatio=3 snare.compAttack=10 snare.compRelease=100 snare.compMakeup=3 snare.room=0.55 "
             "toms.eqLow=5 toms.eqMidFreq=450 toms.eqMid=-6 toms.eqHigh=4 toms.compThresh=-14 toms.compRatio=2.5 toms.compAttack=10 toms.compMakeup=2 toms.room=0.6 "
             "hats.eqLow=-12 hats.eqHigh=1 hats.level=-6 hats.pan=0.3 cymbals.eqLow=-9 cymbals.eqHigh=2 cymbals.level=-3 cymbals.room=0.4 "
-            "perc.level=-6 perc.room=0.4 glue=0.25 spaceSize=0.9 spaceDark=0.5 spaceLevel=0.45" } } };
+            "perc.level=-6 perc.room=0.4 glue=0.25 spaceSize=0.9 spaceDark=0.5 spaceLevel=0.45" },
+          // death metal, squashed: every bus hard on its compressor (fast attack on the kick for the click, a slower one
+          // on the snare so its crack comes through and the release lets it swell back), a loud short room, and the glue
+          // all the way so the whole kit breathes with the kick and snare
+          { "Death metal: pumping (squashed)",
+            "kick.eqLow=4 kick.eqMidFreq=320 kick.eqMid=-10 kick.eqHigh=10 kick.compThresh=-36 kick.compRatio=16 kick.compAttack=0.6 kick.compRelease=50 kick.compMakeup=13 kick.level=1 "
+            "snare.eqLow=3 snare.eqMidFreq=1900 snare.eqMid=5 snare.eqHigh=6 snare.compThresh=-36 snare.compRatio=12 snare.compAttack=6 snare.compRelease=140 snare.compMakeup=12 snare.room=0.45 "
+            "toms.eqLow=4 toms.eqMidFreq=420 toms.eqMid=-7 toms.eqHigh=5 toms.compThresh=-32 toms.compRatio=10 toms.compAttack=4 toms.compRelease=120 toms.compMakeup=10 toms.room=0.4 "
+            "hats.eqLow=-12 hats.level=-7 hats.pan=0.3 cymbals.eqLow=-10 cymbals.eqHigh=1 cymbals.compThresh=-26 cymbals.compRatio=4 cymbals.compAttack=5 "
+            "cymbals.compRelease=150 cymbals.compMakeup=4 cymbals.level=-4 cymbals.room=0.3 "
+            "perc.level=-6 glue=1 spaceSize=0.45 spaceDark=0.45 spaceLevel=0.35" } } };
     return m;
 }
 

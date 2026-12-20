@@ -858,6 +858,20 @@ static void testBeatGen()
         for (const auto& h : generate (p)) if (h.note == kSnare) (h.beat < 8.0 ? earlySnares : lateSnares)++;
         check (earlySnares == 0 && lateSnares > 0, "beat generator: intro = the snare comes in halfway", lateSnares);
     }
+    {
+        using namespace beatgen;
+        // drags: in a style with ghost notes, some backbeats get two soft grace notes just before them
+        int ghostStyle = -1;
+        for (int i = 0; i < (int) styles().size(); ++i) if (styles()[(size_t) i].ghosts && styles()[(size_t) i].steps == 16) { ghostStyle = i; break; }
+        Settings d; d.style = ghostStyle; d.bars = 16; d.variation = 1.0f; d.seed = 4; d.live = false;
+        const auto hits = generate (d);
+        int drags = 0;
+        for (size_t i = 0; i + 2 < hits.size(); ++i)
+            if (hits[i].note == kSnare && hits[i].vel < 0.35f)
+                for (size_t j = i + 1; j < hits.size() && hits[j].beat - hits[i].beat < 0.2; ++j)
+                    if (hits[j].note == kSnare && hits[j].vel > 0.7f && hits[j].beat - hits[i].beat > 0.1 && hits[j].beat - hits[i].beat < 0.14) ++drags;
+        check (ghostStyle >= 0 && drags > 0, "beat generator: drags (grace notes) before some backbeats", drags);
+    }
     // time signatures: bar lengths, beats where the groups start, songs that change meter
     {
         using namespace beatgen;

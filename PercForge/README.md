@@ -308,6 +308,12 @@ stand. **Cymbal spots** on the Mixer page (0 = off) moves every cymbal stroke a 
 at: a little more low wash toward the edge, thinner toward the bell, and a slightly different set of overtones each
 time, which then sweep slowly as the cymbal swings (the soft "whoosh" of a real crash). Starting kits set it to 0.5.
 
+**Death metal and drags.** The beat generator has a "Metal: death" group whose ride plays bow and bell as two voices
+(skank with the bell on the snare, double kick with a bell pattern, blast with the bell on the beat, a gallop on the
+bell, a slow half-time crush on the china). Styles with ghost notes now also throw in the odd drag (two soft grace
+notes just before a backbeat). The Mixer preset **Death metal: pumping (squashed)** compresses every bus hard and
+the whole kit with the glue, so it breathes with the kick and snare.
+
 **Separate outputs (mix the drums in your DAW).** PercForge has 8 stereo outputs: 1 = main, 2 = Kick, 3 = Snare,
 4 = Toms, 5 = Hats, 6 = Cymbals, 7 = Perc, 8 = Room (Space). The **Main / Out n** button under each bus name (and
 **Room: ...** at the top) sends that bus to its own output instead of the main one. In REAPER: on the PercForge track
