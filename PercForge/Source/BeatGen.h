@@ -675,6 +675,9 @@ inline std::vector<Hit> generate (const Settings& set)
     bool pushed = false;   // the last bar pushed this bar's downbeat onto its last "and"
     bool crashNext = set.crashStart;
     bool prevBarFill = false;   // the crash after a fill comes harder
+    // the hi-hat pedal is never held exactly the same: its opening wanders slowly from bar to bar
+    Rng pedalRng (set.seed * 2654435769u + 991u);
+    float hatOpen = 0.3f;
     int crashAlt = 0;
     int lastFill = -1;   // a different fill each time
 
@@ -1117,6 +1120,14 @@ inline std::vector<Hit> generate (const Settings& set)
             }
         }
 
+        hatOpen = std::clamp (hatOpen + (pedalRng.uniform() - 0.5f) * 0.35f, 0.0f, 1.0f);
+        if (set.live && cym == kHat && hatOpen > 0.6f)
+        {
+            // a looser foot this bar: some offbeat hats sizzle half-open
+            for (auto& x : h)
+                if (x.note == kHat && x.sub == 0.0 && ! onPulse (x.step) && pedalRng.chance ((hatOpen - 0.6f) * 1.5f))
+                { x.note = kHalfOpen; x.vel *= 0.8f; }
+        }
         // the hi-hat: loose chorus hats are half-open between the beats; an open hat with nothing after it is closed by
         // the foot on the next beat (the "chick" a drummer plays without thinking)
         if (looseHats)
@@ -1163,6 +1174,7 @@ inline std::vector<Hit> generate (const Settings& set)
             double t = (x.step + x.sub) * stepBeats;
             if (straightSixteenths && x.step % 2 == 1 && x.sub == 0.0) t += swing * stepBeats / 3.0;
             float accent = part == kChorus && set.dynamics && (x.note == kKick || x.note == kSnare) ? 1.05f : 1.0f;
+            bool rim = false;
             const bool timeKeeping = x.note == kHat || x.note == kOpenHat || x.note == kHalfOpen || x.note == kRide || x.note == kBell
                                   || x.note == kPedal || x.note == kCowbell;
             if (timeKeeping && x.fillPos < 0.0f)
@@ -1175,6 +1187,9 @@ inline std::vector<Hit> generate (const Settings& set)
                 accent *= breathe;
                 const bool hands = x.note == kSnare || timeKeeping;
                 if (hands && part == kChorus) { t -= 0.008; accent *= 1.03f; }
+                // a big backbeat in a chorus is often a rimshot (stick on the head and the rim at once)
+                if (part == kChorus && x.note == kSnare && x.vel >= 0.85f && x.fillPos < 0.0f && onPulse (x.step) && human.chance (0.45f))
+                    rim = true;
                 if (hands && part == kVerse) t += 0.006;
                 if (x.fillPos >= 0.0f) t -= 0.014 * x.fillPos;   // rushing into the next bar
             }
@@ -1185,7 +1200,7 @@ inline std::vector<Hit> generate (const Settings& set)
                 const float progress = (float) ((bar * barLen + t) / totalBeats), c = std::clamp (set.crescendo, -1.0f, 1.0f);
                 accent *= c > 0.0f ? 1.0f - 0.6f * c * (1.0f - progress) : 1.0f + 0.6f * c * progress;
             }
-            out.push_back ({ bar * barLen + t, x.note, std::clamp (x.vel * partGain * accent, 1.0f / 127.0f, 1.0f) });
+            out.push_back ({ bar * barLen + t, rim ? kRim : x.note, std::clamp (x.vel * partGain * accent, 1.0f / 127.0f, 1.0f) });
         }
     }
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });

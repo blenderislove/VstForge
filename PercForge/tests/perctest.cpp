@@ -1062,7 +1062,7 @@ static void testBeatGen()
         int half = 0, open = 0;
         for (const auto& h : generate (ch)) { half += h.note == kHalfOpen; open += h.note == kOpenHat; }
         check (half > 0 && open > 0, "drummer: chorus hats open on the beats, half-open between", half);
-        auto firstSnare = [] (const std::vector<Hit>& g) { for (const auto& h : g) if (h.note == kSnare) return h.beat; return -1.0; };
+        auto firstSnare = [] (const std::vector<Hit>& g) { for (const auto& h : g) if (h.note == kSnare || h.note == kRim) return h.beat; return -1.0; };
         Settings lv = ch; lv.live = true;
         check (firstSnare (generate (lv)) < firstSnare (generate (ch)) - 0.005, "drummer: live pushes the chorus a touch");
         check (! songFromText ("0 4 4 1 0.300 0.000 0 1 5 4 4 0 2 0 1 0 0;")[0].live && songFromText (songToText ({ lv }))[0].live,
@@ -1089,6 +1089,24 @@ static void testBeatGen()
         check (odd < even * 0.95, "limbs: a double-kick run alternates a weaker foot", odd / even);
         check (run32 / nRun < 0.9f * 0.92f, "limbs: 32nd strokes can't be hit as hard", run32 / nRun);
         check (std::abs (crashAt - kickAt) > 1e-4 && std::abs (crashAt - kickAt) < 0.012, "limbs: crash and kick land a few ms apart", (crashAt - kickAt) * 1000.0);
+    }
+    // chorus backbeats are sometimes rimshots; the hi-hat foot loosens on some bars (live only)
+    {
+        using namespace beatgen;
+        int rims = 0, rimsOff = 0, halfs = 0, halfsOff = 0;
+        for (uint32_t seed = 1; seed <= 10; ++seed)
+        {
+            Settings c; c.style = 0; c.bars = 8; c.part = kChorus; c.seed = seed; c.fillEvery = 0; c.cymbal = 1;
+            for (const auto& h : generate (c)) rims += h.note == kRim;
+            c.live = false;
+            for (const auto& h : generate (c)) rimsOff += h.note == kRim;
+            Settings v; v.style = 0; v.bars = 8; v.seed = seed; v.fillEvery = 0; v.variation = 0.0f; v.cymbal = 1;
+            for (const auto& h : generate (v)) halfs += h.note == kHalfOpen;
+            v.live = false;
+            for (const auto& h : generate (v)) halfsOff += h.note == kHalfOpen;
+        }
+        check (rims > 0 && rimsOff == 0, "drummer: some chorus backbeats are rimshots", rims);
+        check (halfs > 0 && halfsOff == 0, "drummer: the hi-hat foot loosens on some bars", halfs);
     }
     // crescendo / decrescendo over a section
     {

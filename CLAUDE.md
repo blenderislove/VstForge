@@ -51,7 +51,8 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   `setListening`/`heardHits`, Trigger input, host ppq; user setting `genFollow`), per-drum MIDI (`writeMidi(..., true)`,
   `*_per_drum.mid`, toggle `genPerDrum`); output stage: time-keeping cymbals get velocity pulse / jitter / drift from their own `human` Rng, `Settings::live`
   (fills rush via `StepHit::fillPos`, chorus pushes, verse sits back, breathing); loose chorus hats (kHalfOpen), the foot
-  (kPedal) closes an open hat with nothing after it; `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
+  (kPedal) closes an open hat with nothing after it; live chorus rimshots (kRim, `human` Rng), `hatOpen` random walk per bar (`pedalRng`) turns offbeat hats half-open;
+  `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
   velocity, hands flam around the kick; tests of written patterns set `live = false`); `Settings::crescendo` (-1..1 over the section); song text has 19 fields (older: live off, no crescendo); `Settings::part` (Part: Intro, Verse, Chorus, Bridge =
   half-time, Breakdown, Outro = last hit, Count-in = sticks) changes how any style plays; GroovesView "Make a whole song" (9-, 12- and
   13-field song texts still read; older ones play without part dynamics); deterministic
@@ -61,7 +62,7 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   timing/velocity humanize of all incoming MIDI + previews (params `humOn`, `kHumanSpecs`; its lookahead is reported as latency only while on); DrumView draws
   `perc::HitPreview`, an offline render of one hit). Cymbals: `Engine::plateOf(pad)` groups pads per cymbal (pad indices, hats = kHatPlate);
   a new stroke `duck`s tails on the same plate, steals fade 150 ms, hat chokes 35 ms, `setStroke` = per-stroke tone tilt +
-  pan (`strokeVariation`); `realCymbals = false` / `strokeVariation = 0` give the old behaviour for A/B renders. "Play harder": params `harder` and
+  pan (`strokeVariation`; snare/tom busses get a smaller version); `realCymbals = false` / `strokeVariation = 0` give the old behaviour for A/B renders. "Play harder": params `harder` and
   `bus<b>_harder` (appended last, -50..50 %, 0 = as played) -> `Engine::harder` / `busHarder`, scale the velocity in
   `triggerPad` (so harder takes are picked); Mixer page knobs. `snareBuzz` (appended, 0 = off): kick/tom hits feed
   `Engine::renderBuzz` (band-passed noise shaken at ~190 Hz into the snare bus); `loadRecipe` sets 0.35 if still 0. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:

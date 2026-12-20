@@ -1227,14 +1227,16 @@ public:
         const Sample* smp = pickSample (p, velocity, sampleGain);
         pv[(size_t) slot].trigger (prm, velocity, sr, seed += 0x9E3779B9u, smp, hatPedal, sampleGain, micLevelDb);
         pv[(size_t) slot].sampleGen = gen;
-        if (plate >= kHatPlate && strokeVariation > 0.0f)
+        const bool skin = plate == 0 && (prm.bus == 1 || prm.bus == 2);   // snare and toms: where the stick lands on the head
+        if ((plate >= kHatPlate || skin) && strokeVariation > 0.0f)
         {
             // no two strokes alike: brighter or darker, a touch left or right (where the stick lands)
             seed = seed * 1664525u + 1013904223u;
             const float a = (float) ((seed >> 8) & 0xffff) / 32768.0f - 1.0f;
             seed = seed * 1664525u + 1013904223u;
             const float b = (float) ((seed >> 8) & 0xffff) / 32768.0f - 1.0f;
-            pv[(size_t) slot].setStroke (a * 0.6f * strokeVariation, b * 0.08f * strokeVariation);
+            // a head is more even than a cymbal: a little off centre is a little darker or brighter
+            pv[(size_t) slot].setStroke (a * (skin ? 0.3f : 0.6f) * strokeVariation, b * (skin ? 0.03f : 0.08f) * strokeVariation);
         }
         slot = (slot + 1) % kVoicesPerPad;
         hitVelocity[(size_t) p].store (velocity);

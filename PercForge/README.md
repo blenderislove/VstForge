@@ -76,7 +76,7 @@ pedal, and the left foot holds the hi-hat closed (lets it open for open hats) or
 Kick 2. Hide them with the **Drummer** button (top right of the kit); clicks pass through them to the drums. The picture behind the panels comes from
 `PercForge/art/` (first picture, built in).
 
-Cymbals behave like cymbals: each one is a single plate, so a new stroke rides on the ring that is already there (the
+Snare and toms vary per stroke too (a little off centre is a little darker or brighter). Cymbals behave like cymbals: each one is a single plate, so a new stroke rides on the ring that is already there (the
 older tails sink under it and fade out, the bell and bow of the ride share one ring) instead of piling up, and every
 stroke lands a little differently (a touch brighter or darker, a touch left or right). The hi-hat closes with a short
 natural fade when the pedal or a closed hit cuts an open one.
@@ -230,7 +230,8 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
   and the foot closes an open hat on the next beat. **Live drummer** (on) adds a drummer's habits: fills rush a touch,
   choruses push ahead, verses sit back, and the playing breathes louder and softer over a song. It also plays with two
   hands and two feet: fast runs (16th hats, fills, double kick) go hand to hand / foot to foot with the weaker side a touch
-  softer and later, very fast strokes can't be hit as hard, and crashes and hats land a few milliseconds around the kick.
+  softer and later, very fast strokes can't be hit as hard, and crashes and hats land a few milliseconds around the kick. In a chorus some big backbeats become rimshots,
+  and the hi-hat foot loosens on some bars (a few offbeats sizzle half-open).
 - **Cymbal touches** come with the variation: a half-open hi-hat on an offbeat, ride bell on the beats; stops grab
   (choke) the crash. These use PercForge's half-open and crash-choke pads (notes 23, 28, 29), so in another drum
   plugin they need mapping.
