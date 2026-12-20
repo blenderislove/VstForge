@@ -91,6 +91,10 @@ public:
                      "small changes in tone beyond the recording (0 = off)");
         spotsCell.slider.setTextValueSuffix ("");
         spotsCell.slider.setNumDecimalPlacesToDisplay (2);
+        setupHarder (punchCell, "kickPunch", "Kick punch", busColour (0),
+                     "A deep thump and a beater click under every kick, so it cuts through loud guitars (0 = off)");
+        punchCell.slider.setTextValueSuffix ("");
+        punchCell.slider.setNumDecimalPlacesToDisplay (2);
         // separate outputs: each bus, and the room, can go to its own output (to mix the drums in the host)
         for (int k = 0; k < perc::Engine::kNumOuts; ++k)
         {
@@ -187,25 +191,22 @@ public:
         {
             auto row = area.removeFromTop (26);
             presetButton.setBounds (row.removeFromLeft (170).reduced (0, 2));
-            row.removeFromLeft (16);
-            auto hb = row.removeFromLeft (220);
-            harderAll.label.setBounds (hb.removeFromLeft (70));
-            harderAll.slider.setSliderStyle (juce::Slider::LinearHorizontal);
-            harderAll.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 18);
-            harderAll.slider.setBounds (hb);
-            row.removeFromLeft (16);
-            auto bb = row.removeFromLeft (200);
-            buzzCell.label.setBounds (bb.removeFromLeft (70));
-            buzzCell.slider.setSliderStyle (juce::Slider::LinearHorizontal);
-            buzzCell.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 18);
-            buzzCell.slider.setBounds (bb);
-            row.removeFromLeft (16);
-            auto sb = row.removeFromLeft (210);
-            spotsCell.label.setBounds (sb.removeFromLeft (80));
-            spotsCell.slider.setSliderStyle (juce::Slider::LinearHorizontal);
-            spotsCell.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 18);
-            spotsCell.slider.setBounds (sb);
             outButtons[(size_t) perc::kNumBuses].setBounds (row.removeFromRight (190).reduced (0, 2));   // the room
+            // the four kit-wide sliders share what is left of the row
+            const int each = (row.getWidth() - 10) / 4;
+            auto place = [&] (Cell& c, int labelW, int boxW)
+            {
+                row.removeFromLeft (10);
+                auto cb = row.removeFromLeft (each - 10);
+                c.label.setBounds (cb.removeFromLeft (labelW));
+                c.slider.setSliderStyle (juce::Slider::LinearHorizontal);
+                c.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, boxW, 18);
+                c.slider.setBounds (cb);
+            };
+            place (harderAll, 70, 52);
+            place (buzzCell, 68, 40);
+            place (spotsCell, 78, 40);
+            place (punchCell, 66, 40);
         }
         area.removeFromTop (4);
         const int colW = area.getWidth() / perc::kNumBuses;
@@ -390,6 +391,7 @@ private:
     Cell harderAll;                                  // "Play harder": the whole kit
     Cell buzzCell;                                   // "Snare buzz"
     Cell spotsCell;                                  // "Cymbal spots"
+    Cell punchCell;                                  // "Kick punch"
     juce::Array<juce::File> found;   // the plugin list of the open menu
     std::unique_ptr<juce::FileChooser> chooser;
     std::array<juce::Rectangle<int>, perc::kNumBuses> columns;

@@ -125,6 +125,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PercForgeProcessor::createLa
     // appended: each cymbal stroke lands on a slightly different spot than the recording (0 = off, as before;
     // starting kits set some)
     global ("cymbalSpots", "Cymbal Spots", 0.0f, 1.0f, 0.0f, "", 2);
+    // appended: a sub thump and beater click under every kick (0 = off, as before)
+    global ("kickPunch", "Kick Punch", 0.0f, 1.0f, 0.0f, "", 2);
 
     return { params.begin(), params.end() };
 }
@@ -159,6 +161,7 @@ PercForgeProcessor::PercForgeProcessor()
     harderRaw     = apvts.getRawParameterValue ("harder");
     buzzRaw       = apvts.getRawParameterValue ("snareBuzz");
     spotsRaw      = apvts.getRawParameterValue ("cymbalSpots");
+    punchRaw      = apvts.getRawParameterValue ("kickPunch");
     for (int b = 0; b < perc::kNumBuses; ++b)
         busHarderRaw[(size_t) b] = apvts.getRawParameterValue (busParamId (b, "harder"));
     micRaw[0] = apvts.getRawParameterValue ("micClose");
@@ -475,6 +478,7 @@ void PercForgeProcessor::syncParams()
     engine.harder     = harderRaw->load() * 0.01f;
     engine.snareBuzz  = buzzRaw->load();
     engine.cymbalSpots = spotsRaw->load();
+    engine.kickPunch  = punchRaw->load();
     for (int b = 0; b < perc::kNumBuses; ++b)
         engine.busHarder[(size_t) b] = busHarderRaw[(size_t) b]->load() * 0.01f;
     for (int m = 0; m < 3; ++m)   // -40 = off

@@ -314,6 +314,13 @@ bell, a slow half-time crush on the china). Styles with ghost notes now also thr
 notes just before a backbeat). The Mixer preset **Death metal: pumping (squashed)** compresses every bus hard and
 the whole kit with the glue, so it breathes with the kick and snare.
 
+**Kick punch.** **Kick punch** at the top of the Mixer (0 = off) lays a deep thump (a short sweep down to about
+48 Hz) and a beater click (around 3.5 kHz) under every kick, before the kick bus EQ and compressor: the extra layer
+metal mixes use so the kick cuts through loud guitars. The Death metal preset turns it up.
+
+**Fills with colour.** Fills now sometimes turn a snare run into a press roll (each stroke buzzes) and play some tom
+accents as rimshots on the tom.
+
 **Separate outputs (mix the drums in your DAW).** PercForge has 8 stereo outputs: 1 = main, 2 = Kick, 3 = Snare,
 4 = Toms, 5 = Hats, 6 = Cymbals, 7 = Perc, 8 = Room (Space). The **Main / Out n** button under each bus name (and
 **Room: ...** at the top) sends that bus to its own output instead of the main one. In REAPER: on the PercForge track

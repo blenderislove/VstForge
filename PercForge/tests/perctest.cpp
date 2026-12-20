@@ -872,6 +872,21 @@ static void testBeatGen()
                     if (hits[j].note == kSnare && hits[j].vel > 0.7f && hits[j].beat - hits[i].beat > 0.1 && hits[j].beat - hits[i].beat < 0.14) ++drags;
         check (ghostStyle >= 0 && drags > 0, "beat generator: drags (grace notes) before some backbeats", drags);
     }
+    {
+        // fills: some snare runs become press rolls (bounces a third of a stroke apart), some tom accents rimshots
+        using namespace beatgen;
+        int rims = 0, bounces = 0;
+        for (uint32_t seed = 1; seed <= 40; ++seed)
+        {
+            Settings f; f.style = 0; f.bars = 8; f.fillEvery = 2; f.variation = 0.5f; f.seed = seed; f.live = false;
+            const auto hits = generate (f);
+            for (const auto& h : hits) if (h.note == kTomHiRim || h.note == kTomMidRim || h.note == kFloorRim) ++rims;
+            for (size_t i = 1; i < hits.size(); ++i)
+                if (hits[i].note == kSnare && hits[i - 1].note == kSnare && hits[i].beat - hits[i - 1].beat < 0.09
+                    && hits[i].vel < hits[i - 1].vel * 0.8f) ++bounces;
+        }
+        check (rims > 0 && bounces > 0, "beat generator: press rolls and tom rimshots in fills", rims * 1000 + bounces);
+    }
     // time signatures: bar lengths, beats where the groups start, songs that change meter
     {
         using namespace beatgen;
@@ -1345,8 +1360,40 @@ static void testCymbalSpots()
     check (d == 0.0, "cymbal spots: drums untouched");
 }
 
+// kick punch: a thump and click under every kick (low end up), nothing on other drums, 0 = exactly as before
+static void testKickPunch()
+{
+    auto run = [] (float punch, int pad)
+    {
+        auto ePtr = std::make_unique<Engine>();
+        auto& e = *ePtr;
+        e.prepare (48000.0);
+        e.kickPunch = punch;
+        e.pads[0].bus = 0; e.pads[1].bus = 1;
+        std::vector<float> L (24000), R (24000);
+        for (int k = 0; k < 6; ++k)   // a quick double-kick run, then let it ring
+        {
+            e.triggerPad (pad, 0.9f);
+            e.render (L.data() + k * 1500, R.data() + k * 1500, 1500);
+        }
+        e.render (L.data() + 9000, R.data() + 9000, 15000);
+        return L;
+    };
+    auto low = [] (const std::vector<float>& a)
+    {
+        double lp = 0, s = 0; for (float x : a) { lp += (x - lp) * 0.008; s += lp * lp; }   // below ~60 Hz
+        return std::sqrt (s / (double) a.size());
+    };
+    const auto k0 = run (0.0f, 0), k1 = run (1.0f, 0), s0 = run (0.0f, 1), s1 = run (1.0f, 1);
+    bool finite = true; for (float x : k1) finite = finite && std::isfinite (x) && std::abs (x) < 8.0f;
+    check (finite && low (k1) > low (k0) * 1.5 + 1e-4, "kick punch: more low end under the kick", low (k1) / std::max (1e-9, low (k0)));
+    double d = 0; for (size_t i = 0; i < s0.size(); ++i) d += std::abs (s0[i] - s1[i]);
+    check (d == 0.0, "kick punch: not on the snare");
+}
+
 int main()
 {
+    testKickPunch();
     testCymbalSpots();
     testSnareBuzz();
     testPlayHarder();

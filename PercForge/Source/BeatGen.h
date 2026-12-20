@@ -27,7 +27,8 @@ namespace beatgen
 // General MIDI drum notes
 enum Note { kHalfOpen = 23, kChoke = 28, kChoke2 = 29,   // PercForge's articulation pads: hi-hat half-open, crash chokes
             kKick = 36, kSide = 37, kSnare = 38, kRim = 40, kFloorLow = 41, kHat = 42, kFloor = 43, kPedal = 44, kTomMid = 45,
-            kOpenHat = 46, kTomHi = 48, kCrash = 49, kRide = 51, kChina = 52, kBell = 53, kCowbell = 56, kCrash2 = 57 };
+            kOpenHat = 46, kTomHi = 48, kCrash = 49, kRide = 51, kChina = 52, kBell = 53, kCowbell = 56, kCrash2 = 57,
+            kTomHiRim = 50, kTomMidRim = 47, kFloorRim = 58 };   // PercForge's tom rim pads
 constexpr int kCym = -1;   // a line played on "the cymbal": the style's own, or the one chosen in the settings
 
 // one char per step: X accent, x normal, o soft, g ghost, . rest. A line shorter than a bar repeats ("x." = every other step).
@@ -901,12 +902,14 @@ inline std::vector<Hit> generate (const Settings& set)
             // hits of a fill in beats from the bar start (converted to steps + fractions below)
             struct F { double t; int note; float vel; };
             std::vector<F> fh;
+            bool rudimentFill = false;   // a paradiddle fill keeps its own sticking and accents (no extra colour)
             const double t0 = from * stepBeats, lenBeats = len * stepBeats;
             // paradiddles and friends: a sticking (R / L), accents on each group's first note, played on the snare
             // alone, with the accents moving round the toms, or the right hand on the toms and the left on the snare
             struct Rudiment { const char* sticking; int group; };
             auto playRudiment = [&] (const Rudiment& r, int n, double stepLen, int orch)
             {
+                rudimentFill = true;
                 const int len = (int) std::strlen (r.sticking);
                 for (int i = 0; i < n; ++i)
                 {
@@ -1057,6 +1060,36 @@ inline std::vector<Hit> generate (const Settings& set)
                     if (kind == 100 && onBeat && ! st.metal && barRng.chance (0.7f)) fh.push_back ({ t, kKick, 0.72f });
                 }
                 if (! st.metal) addDoubles (kind == 104 ? 1.0 / 6.0 : step);
+            }
+            {
+                // colour on the fill, from its own random stream (the fill's notes and timing stay as they were):
+                // a snare run sometimes becomes a press roll (each stroke buzzes: two softer bounces after it), and some
+                // accents on the toms are played as rimshots on the tom (the stick across head and rim: a crack)
+                Rng colour (set.seed * 1103515245u + (uint32_t) bar * 2654435761u + (uint32_t) set.style * 97u + 3u);
+                std::sort (fh.begin(), fh.end(), [] (const F& a, const F& b) { return a.t < b.t; });
+                int run = 0, longest = 0;
+                double gap = 1.0;
+                for (size_t i = 1; i < fh.size(); ++i)
+                    if (fh[i].note == kSnare && fh[i - 1].note == kSnare && fh[i].t - fh[i - 1].t <= 0.26)
+                    {
+                        longest = std::max (longest, ++run);
+                        gap = std::min (gap, fh[i].t - fh[i - 1].t);
+                    }
+                    else run = 0;
+                if (! rudimentFill && longest >= 3 && colour.chance (st.metal ? 0.15f : 0.4f))
+                {
+                    std::vector<F> buzz;
+                    for (const auto& x : fh)
+                        if (x.note == kSnare && x.vel < 0.9f)
+                        {
+                            buzz.push_back ({ x.t + gap / 3.0, kSnare, x.vel * 0.5f });
+                            buzz.push_back ({ x.t + gap * 2.0 / 3.0, kSnare, x.vel * 0.34f });
+                        }
+                    fh.insert (fh.end(), buzz.begin(), buzz.end());
+                }
+                for (auto& x : fh)
+                    if (! rudimentFill && x.vel >= 0.85f && (x.note == kTomHi || x.note == kTomMid || x.note == kFloor) && colour.chance (0.3f))
+                        x.note = x.note == kTomHi ? kTomHiRim : x.note == kTomMid ? kTomMidRim : kFloorRim;
             }
             for (const auto& x : fh)
             {

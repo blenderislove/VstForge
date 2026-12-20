@@ -1242,6 +1242,15 @@ public:
         // recorded takes too, not just a louder copy
         velocity = std::clamp (velocity * (1.0f + harder + busHarder[(size_t) std::clamp (prm.bus, 0, kNumBuses - 1)]), 0.02f, 1.0f);
         // the snare's wires answer the kick and the toms (sympathetic buzz), a little later and much quieter
+        // kick punch: a sub thump and a beater click laid under every kick (the "trigger" layer metal mixes use)
+        if (kickPunch > 0.0f && prm.bus == 0)
+        {
+            punchSlot = 1 - punchSlot;
+            auto& k = punch[(size_t) punchSlot];
+            k.t = 0.0f; k.phase = 0.0f; k.gain = kickPunch * std::pow (velocity, 1.2f); k.click = 1.0f;
+            punch[(size_t) (1 - punchSlot)].fade = true;   // the previous thump steps aside within a few ms
+            k.fade = false;
+        }
         if (snareBuzz > 0.0f && (prm.bus == 0 || prm.bus == 2))
             buzzKick += snareBuzz * std::pow (velocity, 1.5f) * (prm.bus == 0 ? 1.0f : 0.55f);
         const int plate = realCymbals ? plateOf (p) : 0;
@@ -1345,6 +1354,51 @@ public:
         if (buzzEnv < 1e-6f && buzzKick < 1e-6f) { buzzEnv = buzzKick = 0.0f; }
     }
 
+    // kick punch: per hit a sine that sweeps from ~160 Hz down to ~48 Hz in a few tens of ms (the thump you feel), and
+    // a 3 ms band-passed click around 3.5 kHz (the beater cutting through guitars), into the kick bus before its EQ
+    // and compressor. Two layers alternate so fast double kicks overlap without clicks.
+    struct PunchLayer { float t = 1.0f, phase = 0.0f, gain = 0.0f, click = 0.0f, fadeGain = 1.0f; bool fade = false; };
+    std::array<PunchLayer, 2> punch {};
+    int punchSlot = 0;
+    float punchBp1 = 0.0f, punchBp2 = 0.0f;
+    uint32_t punchSeed = 0x6c8e9cf5u;
+    void renderPunch (int c)
+    {
+        if (punch[0].gain <= 0.0f && punch[1].gain <= 0.0f) return;
+        const float fs = (float) sr, dt = 1.0f / fs;
+        const float g = std::tan (kPi * 3500.0f / fs), k = 1.4f, a1 = 1.0f / (1.0f + g * (g + k));
+        const float clickDec = std::exp (-1.0f / (0.003f * fs)), fadeDec = std::exp (-1.0f / (0.004f * fs));
+        const float sendAmt = pads[0].space * 0.3f;
+        for (int i = 0; i < c; ++i)
+        {
+            float y = 0.0f, clickIn = 0.0f;
+            for (auto& L : punch)
+            {
+                if (L.gain <= 0.0f) continue;
+                const float f = 48.0f + 112.0f * std::exp (-L.t / 0.016f);
+                L.phase += f * dt;
+                if (L.phase >= 1.0f) L.phase -= 1.0f;
+                const float env = std::min (1.0f, L.t / 0.0012f) * std::exp (-L.t / 0.11f);
+                if (L.fade) L.fadeGain *= fadeDec; else L.fadeGain = 1.0f;
+                y += std::sin (2.0f * kPi * L.phase) * env * L.gain * L.fadeGain * 0.55f;
+                clickIn += L.click * L.gain;
+                L.click *= clickDec;
+                L.t += dt;
+                if (L.t > 0.6f || L.fadeGain < 1e-4f) { L.gain = 0.0f; L.fadeGain = 1.0f; L.fade = false; }
+            }
+            punchSeed = punchSeed * 1664525u + 1013904223u;
+            const float n = (float) (int32_t) punchSeed * (1.0f / 2147483648.0f);
+            const float v1 = a1 * (punchBp1 + g * (n * clickIn - punchBp2));
+            const float v2 = punchBp2 + g * v1;
+            punchBp1 = 2.0f * v1 - punchBp1;
+            punchBp2 = 2.0f * v2 - punchBp2;
+            y += v1 * 2.4f;
+            busL[0][i] += y; busR[0][i] += y;
+            sendL[i] += y * sendAmt; sendR[i] += y * sendAmt;
+        }
+        busUsed[0] = true;
+    }
+
     // which cymbal a pad plays (pads that share one ring together): 0 = not a cymbal, kHatPlate = the hi-hat
     static constexpr int kHatPlate = 1;
     static int plateOf (int pad)
@@ -1366,6 +1420,7 @@ public:
     float strokeVariation = 1.0f;   // 0 = every cymbal stroke the same (tests, renders)
     bool realCymbals = true;
     float harder = 0.0f;                          // -0.5 .. 0.5: every hit softer / harder
+    float kickPunch = 0.0f;                       // 0 .. 1: a sub thump and beater click under every kick (0 = off)
     float cymbalSpots = 0.0f;                     // 0 .. 1: each cymbal stroke lands on a slightly different spot (0 = off)
     float snareBuzz = 0.0f;                       // 0 .. 1: how much the snare wires buzz with the kick and toms
     std::array<float, kNumBuses> busHarder {};    // the same per bus        // false = the old behaviour (A/B renders): every hit its own full tail
@@ -1430,6 +1485,7 @@ public:
                 padReduction[(size_t) p].store (st.reductionDb(), std::memory_order_relaxed);
             }
             renderBuzz (c);
+            renderPunch (c);
             // group busses: EQ, compressor, level, pan, room send (all neutral by default = straight through)
             for (int b = 0; b < kNumBuses; ++b)
             {

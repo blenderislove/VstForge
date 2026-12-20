@@ -54,7 +54,8 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   `*_per_drum.mid`, toggle `genPerDrum`); output stage: time-keeping cymbals get velocity pulse / jitter / drift from their own `human` Rng, `Settings::live`
   (fills rush via `StepHit::fillPos`, chorus pushes, verse sits back, breathing); loose chorus hats (kHalfOpen), the foot
   (kPedal) closes an open hat with nothing after it; live chorus rimshots (kRim, `human` Rng), `hatOpen` random walk per bar (`pedalRng`) turns offbeat hats half-open;
-  drags = two soft grace notes (sub 0.5 / 0.75 of the step before) on some backbeats in ghost styles or loose playing, own `grace` Rng; styles "Metal: death" use explicit kRide + kBell lines (bow and bell as two voices); `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
+  drags = two soft grace notes (sub 0.5 / 0.75 of the step before) on some backbeats in ghost styles or loose playing, own `grace` Rng; fills: a `colour` Rng (rudiment fills excluded) turns some snare runs into press rolls (two bounces per stroke) and
+  some tom accents into tom rimshots (kTomHiRim 50 / kTomMidRim 47 / kFloorRim 58 = the tom rim pads); styles "Metal: death" use explicit kRide + kBell lines (bow and bell as two voices); `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
   velocity, hands flam around the kick; tests of written patterns set `live = false`); `Settings::crescendo` (-1..1 over the section); song text has 19 fields (older: live off, no crescendo); `Settings::part` (Part: Intro, Verse, Chorus, Bridge =
   half-time, Breakdown, Outro = last hit, Count-in = sticks) changes how any style plays; GroovesView "Make a whole song" (9-, 12- and
   13-field song texts still read; older ones play without part dynamics); deterministic
@@ -69,7 +70,9 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   `triggerPad` (so harder takes are picked); Mixer page knobs. `snareBuzz` (appended, 0 = off): kick/tom hits feed
   `Engine::renderBuzz` (band-passed noise shaken at ~190 Hz into the snare bus); `loadRecipe` sets 0.35 if still 0. `cymbalSpots` (appended, 0 = off; `loadRecipe` sets 0.5 if still 0): `Voice::setSpot` per cymbal/hat stroke = a
   short comb (0.1-0.5 ms, +-0.45) + low shelf by spot (edge/bell), the comb delay swept by a decaying 3-6 Hz wobble (hats
-  barely), level-normalised; tested in perctest `testCymbalSpots`. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:
+  barely), level-normalised; tested in perctest `testCymbalSpots`. `kickPunch` (appended, 0 = off; the death metal Mixer preset sets 0.75): `Engine::renderPunch` = per kick-bus hit a
+  sine swept ~160 -> 48 Hz (tau 16 ms, decay 110 ms) + a 3 ms band-passed click at 3.5 kHz into the kick bus before its
+  EQ/comp, two alternating layers. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:
   per-mic-group files close/oh/room -> `Sample::mics`, mixed by the pad's `micClose/micOH/micRoom` + global `micClose/...`). Packs are built
   outside git by `tools/make_packs.py` (FLAC), then `tools/pack_to_ogg.py SRC OUT --q 4` makes the Ogg Vorbis packs that
   ship (`rr_for`: hi-hat closed/pedal and ride bow keep up to 8 takes; the processor's `maxHits` loads 64 / 32 of them;
