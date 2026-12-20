@@ -303,6 +303,11 @@ For generated grooves there is also **Same level / Getting harder / Getting soft
 top of the Mixer adds that (0 = off): a short buzz that follows how hard the kick or tom was hit, played through the
 snare bus. Picking a starting kit sets it to 0.35 if you never set it.
 
+**Cymbal spots.** A drummer never hits a cymbal on exactly the same spot twice, and a struck cymbal wobbles on its
+stand. **Cymbal spots** on the Mixer page (0 = off) moves every cymbal stroke a little from the spot it was recorded
+at: a little more low wash toward the edge, thinner toward the bell, and a slightly different set of overtones each
+time, which then sweep slowly as the cymbal swings (the soft "whoosh" of a real crash). Starting kits set it to 0.5.
+
 **Separate outputs (mix the drums in your DAW).** PercForge has 8 stereo outputs: 1 = main, 2 = Kick, 3 = Snare,
 4 = Toms, 5 = Hats, 6 = Cymbals, 7 = Perc, 8 = Room (Space). The **Main / Out n** button under each bus name (and
 **Room: ...** at the top) sends that bus to its own output instead of the main one. In REAPER: on the PercForge track

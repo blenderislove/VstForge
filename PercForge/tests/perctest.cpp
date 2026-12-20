@@ -1293,8 +1293,47 @@ static void testSnareBuzz()
     check (diff (hat0, hat1, 0, 48000) < 1e-9, "snare buzz: not from a hi-hat", diff (hat0, hat1, 0, 48000) * 1e6);
 }
 
+// cymbal spots: each stroke reshaped a little (a short comb that sweeps as the plate wobbles), same level, finite;
+// 0 = exactly as before
+static void testCymbalSpots()
+{
+    auto run = [] (float spots, int pad)
+    {
+        auto ePtr = std::make_unique<Engine>();
+        auto& e = *ePtr;
+        e.prepare (48000.0);
+        e.cymbalSpots = spots;
+        std::vector<float> L (96000), R (96000);
+        e.triggerPad (pad, 0.8f);
+        e.render (L.data(), R.data(), 48000);
+        e.triggerPad (pad, 0.6f);
+        e.render (L.data() + 48000, R.data() + 48000, 48000);
+        return L;
+    };
+    auto rms = [] (const std::vector<float>& a) { double s = 0; for (float x : a) s += x * x; return std::sqrt (s / (double) a.size()); };
+    bool finite = true, levelOk = true, changed = true;
+    double worstDb = 0;
+    for (int pad : { 10, 12, 14, 4 })   // crash, ride, china, hi-hat
+    {
+        const auto off = run (0.0f, pad), on = run (1.0f, pad);
+        for (float x : on) finite = finite && std::isfinite (x);
+        const double db = 20.0 * std::log10 (rms (on) / std::max (1e-12, rms (off)));
+        worstDb = std::max (worstDb, std::abs (db));
+        levelOk = levelOk && std::abs (db) < 1.5;
+        std::vector<float> d (off.size());
+        for (size_t i = 0; i < d.size(); ++i) d[i] = on[i] - off[i];
+        changed = changed && rms (d) > rms (off) * 0.05;
+    }
+    check (finite && levelOk, "cymbal spots: same level (within 1.5 dB), finite", worstDb);
+    check (changed, "cymbal spots: every stroke reshaped");
+    const auto kick0 = run (0.0f, 0), kick1 = run (1.0f, 0);
+    double d = 0; for (size_t i = 0; i < kick0.size(); ++i) d += std::abs (kick0[i] - kick1[i]);
+    check (d == 0.0, "cymbal spots: drums untouched");
+}
+
 int main()
 {
+    testCymbalSpots();
     testSnareBuzz();
     testPlayHarder();
     testCymbalPlates();

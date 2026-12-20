@@ -300,6 +300,9 @@ private:
         // a real kit: the snare wires answer the kick and toms (only if the snare buzz was never set)
         if (auto* buzz = proc.apvts.getParameter ("snareBuzz"); buzz != nullptr && buzz->getValue() == 0.0f)
             buzz->setValueNotifyingHost (0.35f);
+        // and the cymbals are struck a little differently every time (only if it was never set)
+        if (auto* spots = proc.apvts.getParameter ("cymbalSpots"); spots != nullptr && spots->getValue() == 0.0f)
+            spots->setValueNotifyingHost (0.5f);
         refresh();
     }
 

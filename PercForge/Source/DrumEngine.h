@@ -272,7 +272,7 @@ public:
         chokeGain = 1.0f;
         chokeMs = 15.0f;
         duckGain = duckTarget = 1.0f;
-        strokeTone = 0.0f; toneLp = 0.0f;
+        strokeTone = 0.0f; toneLp = 0.0f; spotOn = false;
         phase = modPhase = lfoPhase = 0.0f;
         for (auto& m : metalPhase) m = 0.0f;
         ic1 = ic2 = jc1 = jc2 = 0.0f;
@@ -436,8 +436,39 @@ public:
         gainR *= 1.0f + a;
     }
 
+    // where on the cymbal this stroke lands, beyond the spot the sample was recorded at: spot -1 (toward the bell)
+    // .. 1 (toward the edge), amount 0..1, wobble = how much the plate swings afterwards (0..1), rnd = random bits.
+    // A strike excites the plate's modes by how far it is from their nodal rings, so moving the spot reshapes a set
+    // of narrow peaks and dips: a short comb (0.1..0.5 ms) of this stroke's own spacing. Nearer the edge more low
+    // wash, nearer the bell thinner. The plate then wobbles on its stand (3..6 Hz, dying in about a second), sweeping
+    // the comb slowly as it moves against the mics: the slow whoosh of a real crash.
+    void setSpot (float spot, float amount, float wobble, uint32_t rnd)
+    {
+        if (amount <= 0.0f) return;
+        auto next = [&rnd]
+        {
+            rnd = rnd * 1664525u + 1013904223u;
+            return (float) ((rnd >> 8) & 0xffff) / 65536.0f;
+        };
+        spotOn = true;
+        spotDelay0 = (float) sr * (0.0001f + 0.0004f * next());
+        spotGain = std::clamp (spot, -1.0f, 1.0f) * 0.45f * amount;
+        if (next() < 0.5f) spotGain = -spotGain;   // dips or peaks at this spacing: which modes this spot favours
+        spotLow = std::clamp (spot, -1.0f, 1.0f) * 0.4f * amount;
+        spotWobble = std::clamp (wobble, 0.0f, 1.0f) * 0.6f * amount;
+        spotWobblePhase = 6.2831853f * next();
+        spotWobbleInc = 6.2831853f * (3.0f + 3.0f * next()) / (float) sr;
+        spotWobbleDecay = (float) std::exp (-1.0 / (1.1 * sr));
+        spotLp = 0.0f;
+        spotPos = 0;
+        std::fill (std::begin (spotBuf), std::end (spotBuf), 0.0f);
+        // the comb adds 1 + g^2 of power on average: keep the stroke's level
+        spotNorm = 1.0f / std::sqrt (1.0f + spotGain * spotGain);
+    }
+
     void render (float* L, float* R, float* sendL, float* sendR, int n)
     {
+        const float spotLpCoef = 1.0f - std::exp (-2.0f * kPi * 900.0f / (float) sr);
         const float chokeCoef = decayCoef (chokeMs, sr);
         const float duckCoef = 1.0f - std::exp (-1.0f / (0.012f * (float) sr));   // ~12 ms glide
         const float toneCoef = 1.0f - std::exp (-2.0f * kPi * 3500.0f / (float) sr);
@@ -653,6 +684,20 @@ public:
                 toneLp += (x - toneLp) * toneCoef;
                 x = toneLp + (x - toneLp) * (1.0f + strokeTone * 0.5f);
             }
+            if (spotOn)
+            {
+                spotBuf[spotPos] = x;
+                const float d = std::min (spotDelay0 * (1.0f + spotWobble * std::sin (spotWobblePhase)), (float) (kSpotBuf - 2));
+                spotWobblePhase += spotWobbleInc;
+                if (spotWobblePhase > 6.2831853f) spotWobblePhase -= 6.2831853f;
+                spotWobble *= spotWobbleDecay;
+                const int di = (int) d;
+                const float fr = d - (float) di;
+                const float a = spotBuf[(spotPos - di) & (kSpotBuf - 1)], b = spotBuf[(spotPos - di - 1) & (kSpotBuf - 1)];
+                spotPos = (spotPos + 1) & (kSpotBuf - 1);
+                spotLp += (x - spotLp) * spotLpCoef;
+                x = (x + spotGain * (a + (b - a) * fr)) * spotNorm + spotLow * spotLp;
+            }
             const float out = x * chokeGain * duckGain;
             float l = out * gainL, r = out * gainR;
             if (sideNow != 0.0f)
@@ -778,6 +823,12 @@ private:
     uint32_t rng = 1;
     bool choking = false, crushOn = false, lfoOn = false, swellDone = true;
     float chokeMs = 15.0f, duckGain = 1.0f, duckTarget = 1.0f, strokeTone = 0.0f, toneLp = 0.0f;
+    static constexpr int kSpotBuf = 256;   // power of two; 0.5 ms with the wobble fits up to 384 kHz
+    bool spotOn = false;
+    float spotBuf[kSpotBuf] {};
+    int spotPos = 0;
+    float spotDelay0 = 0.0f, spotGain = 0.0f, spotNorm = 1.0f, spotLow = 0.0f, spotLp = 0.0f;
+    float spotWobble = 0.0f, spotWobblePhase = 0.0f, spotWobbleInc = 0.0f, spotWobbleDecay = 1.0f;
     float chokeGain = 1.0f;
     float chaosSemis = 0, chaosFilter = 1, chaosDecay = 1, chaosLevel = 1;
     float baseHz = 60, pAmt = 0, pEnv = 0, pCoef = 0;
@@ -1238,6 +1289,15 @@ public:
             // a head is more even than a cymbal: a little off centre is a little darker or brighter
             pv[(size_t) slot].setStroke (a * (skin ? 0.3f : 0.6f) * strokeVariation, b * (skin ? 0.03f : 0.08f) * strokeVariation);
         }
+        if (plate >= kHatPlate && cymbalSpots > 0.0f)
+        {
+            // cymbal spots: this stroke lands somewhere near the recorded spot, never exactly on it; the hi-hat is
+            // held between two plates, so it barely wobbles
+            seed = seed * 1664525u + 1013904223u;
+            const float spot = (float) ((seed >> 8) & 0xffff) / 32768.0f - 1.0f;
+            const float wobble = plate == kHatPlate ? 0.1f : std::min (1.0f, 0.3f + velocity);
+            pv[(size_t) slot].setSpot (spot, cymbalSpots, wobble, seed ^ 0x5bd1e995u);
+        }
         slot = (slot + 1) % kVoicesPerPad;
         hitVelocity[(size_t) p].store (velocity);
         hitCounter[(size_t) p].fetch_add (1);
@@ -1306,6 +1366,7 @@ public:
     float strokeVariation = 1.0f;   // 0 = every cymbal stroke the same (tests, renders)
     bool realCymbals = true;
     float harder = 0.0f;                          // -0.5 .. 0.5: every hit softer / harder
+    float cymbalSpots = 0.0f;                     // 0 .. 1: each cymbal stroke lands on a slightly different spot (0 = off)
     float snareBuzz = 0.0f;                       // 0 .. 1: how much the snare wires buzz with the kick and toms
     std::array<float, kNumBuses> busHarder {};    // the same per bus        // false = the old behaviour (A/B renders): every hit its own full tail
     const Voice& voiceAt (int pad, int v) const { return voices[(size_t) pad][(size_t) v]; }   // tests

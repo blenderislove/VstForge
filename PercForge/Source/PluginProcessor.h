@@ -339,6 +339,7 @@ private:
     std::atomic<float>* glueRaw = nullptr;
     std::atomic<float>* harderRaw = nullptr;
     std::atomic<float>* buzzRaw = nullptr;
+    std::atomic<float>* spotsRaw = nullptr;
     std::array<std::atomic<float>*, perc::kNumBuses> busHarderRaw {};
     std::atomic<float>* busRaw[perc::kNumBuses][kNumBusSpecs] {};
     std::array<std::atomic<float>, perc::kNumPads> pendingAudition {};

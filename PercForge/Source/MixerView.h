@@ -86,6 +86,11 @@ public:
                      "The snare wires buzz along when the kick and toms are hit, as on a real kit (0 = off)");
         buzzCell.slider.setTextValueSuffix ("");
         buzzCell.slider.setNumDecimalPlacesToDisplay (2);
+        setupHarder (spotsCell, "cymbalSpots", "Cymbal spots", busColour (4),
+                     "Every cymbal stroke lands on a slightly different spot, and a struck cymbal wobbles on its stand: "
+                     "small changes in tone beyond the recording (0 = off)");
+        spotsCell.slider.setTextValueSuffix ("");
+        spotsCell.slider.setNumDecimalPlacesToDisplay (2);
         // separate outputs: each bus, and the room, can go to its own output (to mix the drums in the host)
         for (int k = 0; k < perc::Engine::kNumOuts; ++k)
         {
@@ -194,6 +199,12 @@ public:
             buzzCell.slider.setSliderStyle (juce::Slider::LinearHorizontal);
             buzzCell.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 18);
             buzzCell.slider.setBounds (bb);
+            row.removeFromLeft (16);
+            auto sb = row.removeFromLeft (210);
+            spotsCell.label.setBounds (sb.removeFromLeft (80));
+            spotsCell.slider.setSliderStyle (juce::Slider::LinearHorizontal);
+            spotsCell.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 44, 18);
+            spotsCell.slider.setBounds (sb);
             outButtons[(size_t) perc::kNumBuses].setBounds (row.removeFromRight (190).reduced (0, 2));   // the room
         }
         area.removeFromTop (4);
@@ -378,6 +389,7 @@ private:
     std::array<Cell, perc::kNumBuses> harderCells;   // "Harder" per bus
     Cell harderAll;                                  // "Play harder": the whole kit
     Cell buzzCell;                                   // "Snare buzz"
+    Cell spotsCell;                                  // "Cymbal spots"
     juce::Array<juce::File> found;   // the plugin list of the open menu
     std::unique_ptr<juce::FileChooser> chooser;
     std::array<juce::Rectangle<int>, perc::kNumBuses> columns;

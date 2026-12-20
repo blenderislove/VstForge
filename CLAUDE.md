@@ -67,7 +67,9 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   pan (`strokeVariation`; snare/tom busses get a smaller version); `realCymbals = false` / `strokeVariation = 0` give the old behaviour for A/B renders. "Play harder": params `harder` and
   `bus<b>_harder` (appended last, -50..50 %, 0 = as played) -> `Engine::harder` / `busHarder`, scale the velocity in
   `triggerPad` (so harder takes are picked); Mixer page knobs. `snareBuzz` (appended, 0 = off): kick/tom hits feed
-  `Engine::renderBuzz` (band-passed noise shaken at ~190 Hz into the snare bus); `loadRecipe` sets 0.35 if still 0. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:
+  `Engine::renderBuzz` (band-passed noise shaken at ~190 Hz into the snare bus); `loadRecipe` sets 0.35 if still 0. `cymbalSpots` (appended, 0 = off; `loadRecipe` sets 0.5 if still 0): `Voice::setSpot` per cymbal/hat stroke = a
+  short comb (0.1-0.5 ms, +-0.45) + low shelf by spot (edge/bell), the comb delay swept by a decaying 3-6 Hz wobble (hats
+  barely), level-normalised; tested in perctest `testCymbalSpots`. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:
   per-mic-group files close/oh/room -> `Sample::mics`, mixed by the pad's `micClose/micOH/micRoom` + global `micClose/...`). Packs are built
   outside git by `tools/make_packs.py` (FLAC), then `tools/pack_to_ogg.py SRC OUT --q 4` makes the Ogg Vorbis packs that
   ship (`rr_for`: hi-hat closed/pedal and ride bow keep up to 8 takes; the processor's `maxHits` loads 64 / 32 of them;
