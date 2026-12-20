@@ -549,13 +549,14 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         engine.render (L + from, R + from, count, &o);
     };
 
-    bool songPlaying = false;
+    bool songPlaying = false, recording = false;
     if (auto* ph = getPlayHead())
         if (const auto pos = ph->getPosition())
         {
             if (const auto bpm = pos->getBpm())
                 hostBpm.store (*bpm);
             songPlaying = pos->getIsPlaying();
+            recording = pos->getIsRecording();
             // the hits heard for "kick follows the band", as host quarter notes
             const auto ppq = pos->getPpqPosition();
             if (listenCount > 0 && songPlaying && ppq.hasValue() && pos->getBpm().hasValue())
@@ -632,9 +633,9 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         float* f[] { &hp.timingMs, &hp.feelMs, &hp.snareMs, &hp.hatsMs, &hp.kickTight, &hp.velPct, &hp.driftPct,
                      &hp.strengthPct, &hp.repeatPct, &hp.lookMs };
         for (size_t i = 0; i < kHumanSpecs.size(); ++i) *f[i] = humRaw[i]->load();
-        // Song stopped = someone playing live: no delay (only the song's MIDI is sent early by the lookahead), so only
-        // the velocity is humanized. Hits still queued from the song come out at once.
-        if (! songPlaying)
+        // Song stopped or recording = someone playing live: no delay (only the song's MIDI is sent early by the
+        // lookahead), so only the velocity is humanized. Hits still queued from the song come out at once.
+        if (! songPlaying || recording)
             hp.timingMs = hp.feelMs = hp.snareMs = hp.hatsMs = hp.lookMs = 0.0f;
         for (int i = 0; i < ne; ++i)
             humanizer.add (evs[(size_t) i], humanRole (evs[(size_t) i]), hp);

@@ -150,7 +150,8 @@ public:
         humButton.setTooltip ("Live timing and velocity variation of the drum MIDI. Your MIDI items are never changed: "
                               "switch it off and you hear them exactly as written. Notes can land early too: PercForge "
                               "asks the DAW to send the MIDI 'Lookahead' earlier while this is on. With the song stopped "
-                              "only the velocity varies, so playing live has no delay.");
+                              "or while recording only the velocity varies, so playing live has no delay. Playing along "
+                              "to a song without recording does get the delay: switch this off for that.");
         addAndMakeVisible (humButton);
         humOnAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, "humOn", humButton);
         const char* names[] { "Timing", "Feel", "Snare", "Hats", "Kick tight", "Velocity", "Drift", "Strength", "Repeats", "Lookahead" };

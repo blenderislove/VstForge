@@ -69,7 +69,7 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   processor `noteMap`, state props `midiMap`/`midiMapName`; Learn adds an entry instead of changing the pad's note; poly aftertouch chokes; e-drum hi-hat: once CC4 is
   heard (`hatPedalSeen`), a live open-hat note plays pad 6 / 19 (half) / 4 by the pedal (`livePadForOpenHat`, event type
   3), and `Engine::setHatPedal` closes ringing open hats when the pedal shuts (`kHatShut` 0.88); groove hits unaffected), `Humanizer.h` = live
-  timing/velocity humanize of all incoming MIDI + previews (params `humOn`, `kHumanSpecs`; its lookahead is reported as latency only while on); DrumView draws
+  timing/velocity humanize of all incoming MIDI + previews (params `humOn`, `kHumanSpecs`; its lookahead is reported as latency only while on; song stopped or host recording = live: no timing delay); DrumView draws
   `perc::HitPreview`, an offline render of one hit). Cymbals: `Engine::plateOf(pad)` groups pads per cymbal (pad indices, hats = kHatPlate);
   a new stroke `duck`s tails on the same plate, steals fade 150 ms, hat chokes 35 ms, `setStroke` = per-stroke tone tilt +
   pan (`strokeVariation`; snare/tom busses get a smaller version); `realCymbals = false` / `strokeVariation = 0` give the old behaviour for A/B renders. "Play harder": params `harder` and
