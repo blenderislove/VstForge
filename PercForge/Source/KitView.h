@@ -51,6 +51,8 @@ public:
     std::function<void (int pad, float velocity01)> onHit;
     std::function<void (bool shown)> onDrummerShown;
     std::function<void()> onViewChanged;   // Multicam was switched
+    std::function<void()> onPlay;          // the Play button: start or stop the groove
+    void setPlaying (bool on) { playButton.setButtonText (on ? "Stop" : "Play groove"); }
 
     DrumKitView()
     {
@@ -96,6 +98,11 @@ public:
             b.onClick = std::move (click);
             addAndMakeVisible (b);
         };
+        // play / stop the groove (the Grooves page's current one) from here, to watch the drummer
+        playButton.setColour (juce::TextButton::buttonColourId, accent.darker (0.3f));
+        playButton.setTooltip ("Play the groove from the Grooves page on this kit (click again to stop)");
+        playButton.onClick = [this] { if (onPlay) onPlay(); };
+        addAndMakeVisible (playButton);
         toggle (multicamButton, "Four cameras: the feet, the toms, the snare and the hi-hat (off: one camera you can turn)", [this]
         {
             setMulticam (multicamButton.getToggleState());
@@ -204,6 +211,7 @@ public:
         kitArea = r;
         drummerButton.setBounds (kitArea.getRight() - 86, kitArea.getY() + 4, 82, 22);
         multicamButton.setBounds (drummerButton.getBounds().translated (0, 26));
+        playButton.setBounds (kitArea.getX() + 4, kitArea.getY() + 4, 96, 26);
         // the starting view framed in the kit area; turning and zooming keep this scale and centre
         perc3d::Camera c = defaultCamera();
         c.fit (mesh(), (float) kitArea.getWidth(), (float) kitArea.getHeight());
@@ -336,7 +344,7 @@ private:
     std::vector<View> views;
     std::array<perc3d::Drummer::Shot, 4> shots {};
     bool multicam = false;
-    juce::TextButton multicamButton { "Multicam" };
+    juce::TextButton multicamButton { "Multicam" }, playButton { "Play groove" };
 
     float yaw = kYaw, pitch = kPitch, zoom = 1.0f, baseF = 500.0f, baseCx = 0, baseCy = 0;
     juce::Rectangle<int> kitArea, buttonArea;
@@ -403,7 +411,7 @@ private:
         // four views are drawn every frame: one sample per pixel there
         const int ss = multicam || dragging || (double) b.getWidth() * b.getHeight() * 4.0 > 1.5e6 ? 1 : 2;
         std::vector<std::uint32_t> pixels;
-        perc3d::render (drummer.mesh(), c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind);
+        perc3d::render (drummer.mesh(), c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind, true);   // flat colours: no light, no shading
         v.drImage = toImage (pixels, b.getWidth(), b.getHeight());
         v.drRect = drummerBox (v);
     }
@@ -489,6 +497,29 @@ public:
             else if (mat.name == "Skin.-tama")    mat.kd = look.heads;
             else if (mat.name == "cymbal (by name)" || mat.name == "Cymbal") mat.kd = look.cymbals;
             else if (mat.name == "Material")      mat.kd = look.hardware;
+        }
+        // no two cymbals quite the same colour: each gets its own shade of the kit's bronze (lighter, darker, redder,
+        // more golden), chosen from its name so it stays the same every time
+        {
+            const int cymbalMat = [&] { for (size_t i = 0; i < model.mats.size(); ++i) if (model.mats[i].name == "cymbal (by name)") return (int) i; return -1; }();
+            if (cymbalMat >= 0)
+                for (size_t o = 0; o < model.objs.size(); ++o)
+                {
+                    const auto n = juce::String (model.objs[o].name);
+                    const auto h = (juce::uint32) n.hashCode();
+                    auto shade = model.mats[(size_t) cymbalMat];
+                    const float light = 0.82f + 0.3f * (float) (h & 255u) / 255.0f;
+                    const float warm = -0.08f + 0.16f * (float) ((h >> 8) & 255u) / 255.0f;
+                    shade.kd = { shade.kd.x * light * (1.0f + warm), shade.kd.y * light, shade.kd.z * light * (1.0f - 2.0f * warm) };
+                    shade.name = "cymbal " + n.toStdString();
+                    bool used = false;
+                    for (auto& t : model.tris)
+                        if (t.obj == (int) o && t.mat == cymbalMat)
+                        {
+                            if (! used) { model.mats.push_back (shade); used = true; }
+                            t.mat = (int) model.mats.size() - 1;
+                        }
+                }
         }
         if (std::abs (look.cymbalLift) > 1e-4f)
         {
@@ -670,7 +701,7 @@ private:
         c.cx = (c.cx - (float) area.getX()) * drawScale;
         c.cy = (c.cy - (float) area.getY()) * drawScale;
         std::vector<std::uint32_t> pixels;
-        perc3d::render (mesh(), c, rw, rh, ss, pixels, &v.depth, nullptr);
+        perc3d::render (mesh(), c, rw, rh, ss, pixels, &v.depth, nullptr, true);
         v.cacheCam = c;
         v.cacheW = rw;
         v.cacheH = rh;

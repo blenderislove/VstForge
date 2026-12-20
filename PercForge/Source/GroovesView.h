@@ -127,12 +127,7 @@ public:
         }
         openButton.onClick = [this] { chooseFolder(); };
         revealButton.onClick = [this] { if (folder.isDirectory()) folder.startAsProcess(); };
-        playButton.onClick = [this]
-        {
-            if (proc.groovePlayer.nowPlaying() != nullptr) proc.groovePlayer.stop();
-            else if (genMode) playCurrent();
-            else play (list.getSelectedRow());
-        };
+        playButton.onClick = [this] { togglePlay(); };
         loopButton.setClickingTogglesState (true);
         loopButton.setToggleState (true, juce::dontSendNotification);
         loopButton.onClick = [this] { proc.groovePlayer.setLoop (loopButton.getToggleState()); };
@@ -219,6 +214,14 @@ public:
         // (the next variation is made by this page)
         if (keepPlaying.getToggleState()) dropQueued();
         else proc.groovePlayer.stop();
+    }
+
+    // Play / Stop: the generated groove, or the MIDI file picked in the list (also from the 3D kit's Play button)
+    void togglePlay()
+    {
+        if (proc.groovePlayer.nowPlaying() != nullptr) proc.groovePlayer.stop();
+        else if (genMode) playCurrent();
+        else play (list.getSelectedRow());
     }
 
     void tick()

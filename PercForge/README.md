@@ -73,7 +73,8 @@ MIDI hits them. Hover over a piece to see its sound and note.
 A drummer sits at the kit and plays every hit: MIDI from your track, the Grooves page and the beat generator, and your
 clicks. Sticks land on the piece that sounds, the hand that is free takes the toms, the right foot works the kick
 pedal, and the left foot holds the hi-hat closed (lets it open for open hats) or moves over to a second pedal for
-Kick 2. Hide them with the **Drummer** button (top right of the kit); clicks pass through them to the drums. The picture behind the panels comes from
+Kick 2. Hide them with the **Drummer** button (top right of the kit); clicks pass through them to the drums. **Play groove** (top left of the kit) starts and stops the groove picked on
+the Grooves page, so you can watch it played. The kit is drawn in flat colours, no light or shading. The picture behind the panels comes from
 `PercForge/art/` (first picture, built in).
 
 Snare and toms vary per stroke too (a little off centre is a little darker or brighter). Cymbals behave like cymbals: each one is a single plate, so a new stroke rides on the ring that is already there (the
@@ -326,7 +327,7 @@ even when the module sends no pedal note.
 
 **Kit looks.** The 3D kit dresses for the kit you load: red lacquer for Rock, black with brilliant cymbals set higher
 for Metal, natural maple and dark bronze for Jazz, orange for Funk, white for Punk, blue for Garage, green for Indie,
-blue with silver cymbals for electronic kits (any other kit gets a finish of its own).
+blue with silver cymbals for electronic kits (any other kit gets a finish of its own). No two cymbals are quite the same shade.
 
 **Foot technique.** Drummers play the bass drum in different ways, and PercForge works out which from the timing
 of the kicks: heel up (the usual stroke, the leg drives), heel down (soft, spaced kicks, ankle only), heel-toe slide
