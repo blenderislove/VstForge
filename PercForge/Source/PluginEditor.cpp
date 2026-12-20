@@ -417,6 +417,29 @@ void PercForgeEditor::stepSound (int delta)
     showMessage (juce::String (t.category) + ": " + t.name);
 }
 
+// what the 3D kit is dressed as: the starting kit it was built from, else the pack its kick comes from, else the
+// built-in kit's category
+juce::String PercForgeEditor::kitLookKey() const
+{
+    const auto& choice = proc.getKitChoice();
+    bool any = false;
+    for (const auto& c : choice) any = any || c.isNotEmpty();
+    if (any)
+    {
+        for (const auto& r : realkits::recipes())
+        {
+            bool same = true;
+            for (size_t s = 0; s < choice.size() && same; ++s)
+                same = choice[s] == juce::String (r.pieces[s]);
+            if (same) return r.name;
+        }
+        for (const auto& c : choice)
+            if (c.isNotEmpty()) return c.upToFirstOccurrenceOf ("/", false, false);
+    }
+    const auto& k = perc::kits()[(size_t) juce::jlimit (0, (int) perc::kits().size() - 1, proc.getCurrentProgram())];
+    return juce::String (k.category) + " " + k.name;
+}
+
 juce::File PercForgeEditor::soundsFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("PercForge").getChildFile ("Sounds");
@@ -550,6 +573,7 @@ void PercForgeEditor::timerCallback()
         kitView.setPadInfo (i, proc.getPadName (i), juce::MidiMessage::getMidiNoteName (note, true, true, 3), proc.padHasSamples (i));
     }
     kitView.setSelected (selectedPad);
+    kitView.setLook (kitLookKey());
     kitView.setLearning (learning);
     kitView.setHatPedal (proc.getHatPedal());
     {

@@ -54,6 +54,7 @@ public:
 
     DrumKitView()
     {
+        model = baseMesh();
         const auto& m = mesh();
         for (const auto& spec : kPieces)
         {
@@ -74,11 +75,7 @@ public:
             if (! inModel (pad)) buttons.push_back ({ pad, {} });
 
         static_assert ((int) kitview::Hat == (int) perc3d::Drummer::Hat && (int) kitview::Other == (int) perc3d::Drummer::Other);
-        drummer.place (m);
-        for (const auto& p : pieces)
-            if (p.zones)
-                drummer.aim (m.objs[(size_t) p.obj], (perc3d::Drummer::PieceKind) p.spec.kind, p.spec.pad, p.spec.pad2, p.spec.pad3);
-        drummer.aimFeet (5, 20, 29);
+        aimDrummer();
         drummer.update (now());
         drummerButton.setClickingTogglesState (true);
         drummerButton.setColour (juce::TextButton::buttonOnColourId, teal);
@@ -444,8 +441,107 @@ private:
 
     const juce::Colour accent { 0xffff8a3d }, blood { 0xffd6455d }, teal { 0xff4fd1c5 };
 
+    // the drummer's seat and targets from the model as it is now (after a kit look moved the cymbals)
+    void aimDrummer()
+    {
+        const auto& m = mesh();
+        drummer.place (m);
+        for (auto& p : pieces)
+        {
+            p.disk = m.objs[(size_t) p.obj].playDisk (p.spec.kind == Kick);
+            if (p.zones)
+                drummer.aim (m.objs[(size_t) p.obj], (perc3d::Drummer::PieceKind) p.spec.kind, p.spec.pad, p.spec.pad2, p.spec.pad3);
+        }
+        drummer.aimFeet (5, 20, 29);
+    }
+
+public:
+    // Each kit gets its own finish and a slightly different setup: shell colour, heads, cymbal bronze, hardware,
+    // and how high the cymbals sit (metal drummers set them higher). key = the starting kit's name, a pack, or a
+    // built-in kit's category; anything unknown gets a finish of its own from its name.
+    struct Look { const char* name; perc3d::V3 shell, heads, cymbals, hardware; float cymbalLift; };
+    static Look lookFor (const juce::String& key)
+    {
+        static const Look looks[] {
+            { "rock",       { 0.80f, 0.14f, 0.17f }, { 0.80f, 0.80f, 0.80f }, { 0.80f, 0.50f, 0.17f }, { 0.32f, 0.32f, 0.32f },  0.05f },
+            { "metal",      { 0.035f, 0.035f, 0.04f }, { 0.78f, 0.78f, 0.74f }, { 0.95f, 0.70f, 0.28f }, { 0.07f, 0.07f, 0.08f }, 0.16f },
+            { "jazz",       { 0.55f, 0.30f, 0.12f }, { 0.88f, 0.84f, 0.72f }, { 0.52f, 0.34f, 0.13f }, { 0.34f, 0.34f, 0.34f },  -0.04f },
+            { "brushes",    { 0.72f, 0.48f, 0.24f }, { 0.90f, 0.86f, 0.74f }, { 0.55f, 0.36f, 0.14f }, { 0.34f, 0.34f, 0.34f },  -0.04f },
+            { "funk",       { 0.90f, 0.42f, 0.06f }, { 0.85f, 0.85f, 0.85f }, { 0.82f, 0.55f, 0.20f }, { 0.32f, 0.32f, 0.32f },  0.0f },
+            { "indie",      { 0.12f, 0.36f, 0.24f }, { 0.86f, 0.83f, 0.74f }, { 0.60f, 0.40f, 0.16f }, { 0.30f, 0.30f, 0.30f },  0.0f },
+            { "punk",       { 0.86f, 0.85f, 0.82f }, { 0.80f, 0.80f, 0.80f }, { 0.78f, 0.50f, 0.18f }, { 0.08f, 0.08f, 0.09f },  0.03f },
+            { "garage",     { 0.10f, 0.22f, 0.60f }, { 0.84f, 0.80f, 0.70f }, { 0.50f, 0.33f, 0.14f }, { 0.30f, 0.30f, 0.30f },  0.0f },
+            { "hand",       { 0.62f, 0.38f, 0.17f }, { 0.90f, 0.85f, 0.70f }, { 0.70f, 0.46f, 0.17f }, { 0.34f, 0.34f, 0.34f },  -0.04f },
+            { "electronic", { 0.08f, 0.20f, 0.72f }, { 0.12f, 0.12f, 0.13f }, { 0.75f, 0.75f, 0.78f }, { 0.08f, 0.08f, 0.09f },  0.0f },
+            { "purple",     { 0.40f, 0.10f, 0.55f }, { 0.82f, 0.82f, 0.82f }, { 0.82f, 0.55f, 0.20f }, { 0.32f, 0.32f, 0.32f },  0.05f },
+            { "silver",     { 0.55f, 0.56f, 0.60f }, { 0.82f, 0.82f, 0.82f }, { 0.85f, 0.60f, 0.22f }, { 0.08f, 0.08f, 0.09f },  0.05f },
+        };
+        const auto k = key.toLowerCase();
+        auto named = [&] (const char* n) { for (const auto& l : looks) if (juce::String (l.name) == n) return l; return looks[0]; };
+        if (k.contains ("metal"))                                    return named ("metal");
+        if (k.contains ("brush"))                                    return named ("brushes");
+        if (k.contains ("jazz") || k.contains ("virtuosity"))        return named ("jazz");
+        if (k.contains ("funk"))                                     return named ("funk");
+        if (k.contains ("indie") || k.contains ("frankensnare"))     return named ("indie");
+        if (k.contains ("punk") || k.contains ("swirly"))            return named ("punk");
+        if (k.contains ("garage") || k.contains ("gogodze"))         return named ("garage");
+        if (k.contains ("hand") || k.contains ("latin") || k.contains ("world") || k.contains ("percussion")) return named ("hand");
+        if (k.contains ("electr") || k.contains ("808") || k.contains ("909") || k.contains ("synth") || k.contains ("hip")
+            || k.contains ("trap") || k.contains ("techno") || k.contains ("house"))   return named ("electronic");
+        if (k.contains ("rock") || k.contains ("bigrusty") || k.isEmpty()) return named ("rock");
+        return looks[(size_t) (std::abs (k.hashCode()) % (int) std::size (looks))];
+    }
+    // the kit to dress the drums as (see Look); no change, no work
+    void setLook (const juce::String& key)
+    {
+        if (key == lookKey) return;
+        lookKey = key;
+        const auto look = lookFor (key);
+        model = baseMesh();
+        for (auto& mat : model.mats)
+        {
+            if (mat.name == "Base")               mat.kd = look.shell;
+            else if (mat.name == "Skin.-tama")    mat.kd = look.heads;
+            else if (mat.name == "cymbal (by name)" || mat.name == "Cymbal") mat.kd = look.cymbals;
+            else if (mat.name == "Material")      mat.kd = look.hardware;
+        }
+        if (std::abs (look.cymbalLift) > 1e-4f)
+        {
+            // the cymbals (not the hi-hat) up or down, their stands stretched to follow from the floor
+            const float floorY = model.lo.y, lift = look.cymbalLift;
+            for (size_t o = 0; o < model.objs.size(); ++o)
+            {
+                const auto n = juce::String (model.objs[o].name).toLowerCase();
+                if (n.contains ("hihat") || n.contains ("hi-hat")) continue;
+                const bool stand = n.contains ("stand") || n == "splasharm";
+                const bool cymbal = ! stand && (n.contains ("crash") || n.contains ("ride") || n.contains ("china")
+                                                || n.contains ("splash") || n.contains ("stack"));
+                if (cymbal)
+                    model.transformObject ((int) o, [lift] (perc3d::V3 p) { return perc3d::V3 { p.x, p.y + lift, p.z }; });
+                else if (stand)
+                {
+                    const float top = model.objs[o].hi.y;
+                    model.transformObject ((int) o, [=] (perc3d::V3 p)
+                    {
+                        return perc3d::V3 { p.x, p.y + lift * std::clamp ((p.y - floorY) / std::max (0.01f, top - floorY), 0.0f, 1.0f), p.z };
+                    });
+                }
+            }
+            model.updateBounds();
+        }
+        aimDrummer();
+        for (auto& v : views) v.cache = {};
+        repaint();
+    }
+    juce::String getLook() const { return lookKey; }
+
+private:
+    perc3d::Mesh model;    // this view's copy of the model, dressed for the kit (setLook)
+    juce::String lookKey { "\x01" };
+    const perc3d::Mesh& mesh() const { return model; }
+
     // the model, parsed once for all instances
-    static const perc3d::Mesh& mesh()
+    static const perc3d::Mesh& baseMesh()
     {
         static const perc3d::Mesh m = []
         {
@@ -471,7 +567,7 @@ private:
         return false;
     }
 
-    static perc3d::Camera defaultCamera()
+    perc3d::Camera defaultCamera() const
     {
         perc3d::Camera c;
         const auto& m = mesh();

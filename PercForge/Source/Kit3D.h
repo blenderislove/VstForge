@@ -153,6 +153,32 @@ struct Mesh
             }
     }
 
+    // moves the vertices of one object through f (and the centres of its round faces); call updateBounds() after
+    template <typename F> void transformObject (int obj, F&& f)
+    {
+        std::vector<bool> seen (pos.size(), false);
+        for (const auto& t : tris)
+            if (t.obj == obj)
+                for (int k = 0; k < 3; ++k)
+                    if (! seen[(size_t) t.v[k]]) { seen[(size_t) t.v[k]] = true; pos[(size_t) t.v[k]] = f (pos[(size_t) t.v[k]]); }
+        for (auto& d : objs[(size_t) obj].disks) d.centre = f (d.centre);
+    }
+    void updateBounds()
+    {
+        lo = { 1e9f, 1e9f, 1e9f }; hi = { -1e9f, -1e9f, -1e9f };
+        for (auto& o : objs) { o.lo = lo; o.hi = hi; }
+        for (const auto& t : tris)
+            for (int k = 0; k < 3; ++k)
+            {
+                const V3 p = pos[(size_t) t.v[k]];
+                auto& o = objs[(size_t) t.obj];
+                o.lo = { std::min (o.lo.x, p.x), std::min (o.lo.y, p.y), std::min (o.lo.z, p.z) };
+                o.hi = { std::max (o.hi.x, p.x), std::max (o.hi.y, p.y), std::max (o.hi.z, p.z) };
+                lo = { std::min (lo.x, p.x), std::min (lo.y, p.y), std::min (lo.z, p.z) };
+                hi = { std::max (hi.x, p.x), std::max (hi.y, p.y), std::max (hi.z, p.z) };
+            }
+    }
+
     // nearest triangle along the ray (both sides count); playable[obj] = false: clicks pass through (stands)
     Hit pick (V3 o, V3 d, const std::vector<bool>* playable = nullptr) const
     {

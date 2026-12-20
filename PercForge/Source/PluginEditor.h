@@ -92,6 +92,7 @@ private:
     juce::TextButton mySounds { "My sounds" };
     std::unique_ptr<juce::AlertWindow> nameWindow;
     static juce::File soundsFolder();
+    juce::String kitLookKey() const;
     void showSoundsMenu();
     void saveSoundAs (const juce::String& name);
     void loadSound (const juce::File& f);
