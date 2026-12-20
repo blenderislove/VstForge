@@ -18,7 +18,7 @@
 // A drummer (Drummer.h, the "Drummer" button) plays every hit the plugin makes: only the box around them is drawn
 // again while they move (60 times a second, until they settle), into the kit using the kit image's depth.
 // "Multicam" splits the view into four fixed close-ups (Drummer::closeUps: feet, toms, snare, hi-hat), each with its
-// own kit image; "Unlit" draws every part in its flat colour. Both are state properties (kitMulticam, kitUnlit).
+// own kit image. A state property (kitMulticam).
 
 #include <optional>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -50,7 +50,7 @@ class DrumKitView : public juce::Component, private juce::Timer
 public:
     std::function<void (int pad, float velocity01)> onHit;
     std::function<void (bool shown)> onDrummerShown;
-    std::function<void()> onViewChanged;   // Multicam or Unlit was switched
+    std::function<void()> onViewChanged;   // Multicam was switched
 
     DrumKitView()
     {
@@ -101,11 +101,6 @@ public:
             setMulticam (multicamButton.getToggleState());
             if (onViewChanged) onViewChanged();
         });
-        toggle (unlitButton, "Draw the kit and the drummer in flat colours, without light", [this]
-        {
-            setUnlit (unlitButton.getToggleState());
-            if (onViewChanged) onViewChanged();
-        });
         views.resize (1);
     }
     ~DrumKitView() override { stopTimer(); }
@@ -136,7 +131,6 @@ public:
         repaint();
     }
     bool isMulticam() const { return multicam; }
-    bool isUnlit() const { return unlit; }
     void setMulticam (bool on)
     {
         multicamButton.setToggleState (on, juce::dontSendNotification);
@@ -145,14 +139,6 @@ public:
         views.clear();
         views.resize (on ? shots.size() : 1);
         resized();
-        repaint();
-    }
-    void setUnlit (bool on)
-    {
-        unlitButton.setToggleState (on, juce::dontSendNotification);
-        if (on == unlit) return;
-        unlit = on;
-        for (auto& v : views) v.cache = {};
         repaint();
     }
 
@@ -218,7 +204,6 @@ public:
         kitArea = r;
         drummerButton.setBounds (kitArea.getRight() - 86, kitArea.getY() + 4, 82, 22);
         multicamButton.setBounds (drummerButton.getBounds().translated (0, 26));
-        unlitButton.setBounds (multicamButton.getBounds().translated (0, 26));
         // the starting view framed in the kit area; turning and zooming keep this scale and centre
         perc3d::Camera c = defaultCamera();
         c.fit (mesh(), (float) kitArea.getWidth(), (float) kitArea.getHeight());
@@ -350,8 +335,8 @@ private:
     };
     std::vector<View> views;
     std::array<perc3d::Drummer::Shot, 4> shots {};
-    bool multicam = false, unlit = false;
-    juce::TextButton multicamButton { "Multicam" }, unlitButton { "Unlit" };
+    bool multicam = false;
+    juce::TextButton multicamButton { "Multicam" };
 
     float yaw = kYaw, pitch = kPitch, zoom = 1.0f, baseF = 500.0f, baseCx = 0, baseCy = 0;
     juce::Rectangle<int> kitArea, buttonArea;
@@ -418,7 +403,7 @@ private:
         // four views are drawn every frame: one sample per pixel there
         const int ss = multicam || dragging || (double) b.getWidth() * b.getHeight() * 4.0 > 1.5e6 ? 1 : 2;
         std::vector<std::uint32_t> pixels;
-        perc3d::render (drummer.mesh(), c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind, unlit);
+        perc3d::render (drummer.mesh(), c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind);
         v.drImage = toImage (pixels, b.getWidth(), b.getHeight());
         v.drRect = drummerBox (v);
     }
@@ -685,7 +670,7 @@ private:
         c.cx = (c.cx - (float) area.getX()) * drawScale;
         c.cy = (c.cy - (float) area.getY()) * drawScale;
         std::vector<std::uint32_t> pixels;
-        perc3d::render (mesh(), c, rw, rh, ss, pixels, &v.depth, nullptr, unlit);
+        perc3d::render (mesh(), c, rw, rh, ss, pixels, &v.depth, nullptr);
         v.cacheCam = c;
         v.cacheW = rw;
         v.cacheH = rh;

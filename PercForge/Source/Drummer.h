@@ -304,7 +304,7 @@ private:
 
     // hair: locks hanging from the back and sides of the head, each a short chain of points (Verlet: gravity,
     // swing, keeping its shape, kept out of the head and shoulders). A few dozen points: cheap next to the drawing.
-    static constexpr int kLocks = 36, kLockPts = 7;   // a full head of shoulder-length hair
+    static constexpr int kLocks = 36, kLockPts = 10;   // a full head of hair down to the waist
     struct Lock { V3 p[kLockPts], prev[kLockPts]; float ang = 0, height = 0; };
     std::array<Lock, kLocks> locks;
     bool hairInit = false, hairMoving = false;
@@ -606,14 +606,15 @@ private:
         // the way it falls: outward (never forward over the face) and down
         V3 h = around - f * (std::max (0.0f, dot (around, f)) * 1.8f);
         if (len (h) < 1e-3f) h = f * -1.0f;
-        const V3 dir = norm (norm (h) * 0.55f - up() * 1.0f);
         for (int i = 1; i < kLockPts; ++i)
         {
+            // out from the scalp first, then straight down the back
+            const V3 dir = norm (norm (h) * (0.55f * std::max (0.0f, 1.0f - (float) (i - 1) / 3.0f)) - up() * 1.0f);
             rest[i] = rest[i - 1] + dir * (kLockSeg * U);
             keepOffHead (rest[i], i);   // lying on the head
         }
     }
-    static constexpr float kLockSeg = 0.062f;
+    static constexpr float kLockSeg = 0.09f;
 
     void hair (float dt)
     {
@@ -650,7 +651,8 @@ private:
                 {
                     const V3 v = (lk.p[i] - lk.prev[i]) * 0.9f;   // a little air drag
                     lk.prev[i] = lk.p[i];
-                    lk.p[i] = lk.p[i] + v + g + (rest[i] - lk.p[i]) * 0.06f;   // gravity, and its own shape
+                    // gravity, and its own shape (weaker toward the ends, which just hang)
+                    lk.p[i] = lk.p[i] + v + g + (rest[i] - lk.p[i]) * (0.06f - 0.04f * (float) i / (float) (kLockPts - 1));
                 }
                 for (int it = 0; it < 2; ++it)
                     for (int i = 1; i < kLockPts; ++i)
@@ -667,6 +669,13 @@ private:
                             if (el < r && el > 1e-6f) lk.p[i] = c + e * (r / el);
                         };
                         keepOut (chestBall, 0.2f * U);
+                        // and outside the back: the torso as a capsule from the waist to the chest
+                        {
+                            const V3 a = P.pelvis + up() * (0.1f * U), b = P.chest;
+                            const V3 ab = b - a;
+                            const float tq = std::clamp (dot (lk.p[i] - a, ab) / std::max (1e-6f, dot (ab, ab)), 0.0f, 1.0f);
+                            keepOut (a + ab * tq, 0.175f * U + lockRadius (i) * U);
+                        }
                     }
                 for (int i = 1; i < kLockPts; ++i) moved = std::max (moved, len (lk.p[i] - lk.prev[i]));
             }
@@ -708,6 +717,39 @@ private:
     }
 
     // a capsule from a (radius ra) to b (radius rb): a tapered tube with round ends; a == b makes a sphere
+    // a tapered tube through points (a lock of hair): one ring per point, closed at both ends; far fewer triangles
+    // than a capsule per segment
+    void strand (const V3* pts, int n, float r0, float r1, int mat, int sides = 4)
+    {
+        const int first = (int) m.pos.size();
+        V3 prevU = norm (std::abs ((pts[1] - pts[0]).y) < 0.9f * len (pts[1] - pts[0]) ? cross (pts[1] - pts[0], up()) : cross (pts[1] - pts[0], fwd()));
+        for (int i = 0; i < n; ++i)
+        {
+            const V3 t = norm (pts[std::min (i + 1, n - 1)] - pts[std::max (i - 1, 0)]);
+            V3 u = prevU - t * dot (prevU, t);   // carried along so the tube does not twist
+            u = len (u) > 1e-5f ? norm (u) : norm (cross (t, up()));
+            prevU = u;
+            const V3 w = cross (t, u);
+            const float r = (r0 + (r1 - r0) * (float) i / (float) (n - 1)) * U;
+            for (int sd = 0; sd < sides; ++sd)
+            {
+                const float ang = 2.0f * kPi * (float) sd / (float) sides;
+                const V3 radial = u * std::cos (ang) + w * std::sin (ang);
+                addVertex (pts[i] + radial * r, radial);
+            }
+        }
+        const int tip = (int) m.pos.size();
+        addVertex (pts[n - 1] + norm (pts[n - 1] - pts[n - 2]) * (r1 * U), norm (pts[n - 1] - pts[n - 2]));
+        auto at = [&] (int i, int sd) { return first + i * sides + (sd % sides); };
+        for (int i = 0; i + 1 < n; ++i)
+            for (int sd = 0; sd < sides; ++sd)
+            {
+                addTri (at (i, sd), at (i + 1, sd), at (i + 1, sd + 1), mat);
+                addTri (at (i, sd), at (i + 1, sd + 1), at (i, sd + 1), mat);
+            }
+        for (int sd = 0; sd < sides; ++sd) addTri (at (n - 1, sd), tip, at (n - 1, sd + 1), mat);
+    }
+
     void capsule (V3 a, V3 b, float ra, float rb, int mat, int sides = 10)
     {
         V3 ax = b - a;
@@ -897,12 +939,28 @@ private:
             capsule (P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + up() * (0.016f * U),
                      P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + up() * (0.017f * U), 0.024f * U, 0.024f * U, Eye, 10);
         }
+        // a big droopy moustache down past the corners of the mouth, a tuft under the lip, thick eyebrows
+        for (int i = 0; i < 2; ++i)
+        {
+            const float sd = i == 0 ? -1.0f : 1.0f;
+            const V3 mid = P.head - up() * (0.047f * U) + hf * (0.104f * U);
+            const V3 side = P.head - up() * (0.055f * U) + hf * (0.094f * U) + hs * (sd * 0.032f * U);
+            const V3 tip = P.head - up() * (0.088f * U) + hf * (0.078f * U) + hs * (sd * 0.046f * U);
+            capsule (mid, side, 0.016f * U, 0.015f * U, Hair, 8);
+            capsule (side, tip, 0.015f * U, 0.009f * U, Hair, 8);
+            const V3 b0 = P.head + up() * (0.046f * U) + hf * (0.083f * U) + hs * (sd * 0.014f * U);
+            const V3 b1 = P.head + up() * (0.056f * U) + hf * (0.08f * U) + hs * (sd * 0.04f * U);
+            const V3 b2 = P.head + up() * (0.05f * U) + hf * (0.066f * U) + hs * (sd * 0.066f * U);
+            capsule (b0, b1, 0.011f * U, 0.012f * U, Hair, 6);
+            capsule (b1, b2, 0.012f * U, 0.008f * U, Hair, 6);
+        }
+        capsule (P.head - up() * (0.083f * U) + hf * (0.096f * U), P.head - up() * (0.1f * U) + hf * (0.09f * U),
+                 0.011f * U, 0.007f * U, Hair, 6);   // the tuft under the lip
         // hair: a cap over the top and back, a fringe falling forward
         capsule (P.head + up() * (0.04f * U) - hf * (0.03f * U), P.head + up() * (0.045f * U) - hf * (0.035f * U), 0.1f * U, 0.1f * U, Hair, 14);
         // the locks: tapering strands from the scalp
         for (const auto& lk : locks)
-            for (int i = 0; i + 1 < kLockPts; ++i)
-                capsule (lk.p[i], lk.p[i + 1], lockRadius (i) * U, lockRadius (i + 1) * U, Hair, 4);
+            strand (lk.p, kLockPts, lockRadius (0), lockRadius (kLockPts - 1), Hair, 5);
         // arms: deltoids, short sleeves, forearms, fists around the sticks
         for (int i = 0; i < 2; ++i)
         {

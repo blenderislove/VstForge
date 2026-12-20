@@ -188,14 +188,13 @@ int main (int argc, char** argv)
         if (footBad){ std::printf ("drummer: FAILED (feet)\n"); return 1; }
     }
 
-    // the views: the free camera (yaw pitch), or --multicam: the four close-ups in a 2 x 2 grid; --unlit: flat colours
+    // the views: the free camera (yaw pitch), or --multicam: the four close-ups in a 2 x 2 grid
     const int w = 960, h = 600;
-    bool multicam = false, unlit = false;
+    bool multicam = false;
     std::vector<const char*> pos;
     for (int i = 1; i < argc; ++i)
     {
         if (std::strcmp (argv[i], "--multicam") == 0) multicam = true;
-        else if (std::strcmp (argv[i], "--unlit") == 0) unlit = true;
         else pos.push_back (argv[i]);
     }
     struct View { Camera cam; int x, y, w, h; std::vector<std::uint32_t> kitPx; std::vector<float> depth; };
@@ -217,7 +216,7 @@ int main (int argc, char** argv)
         views.push_back ({ cam, 0, 0, w, h, {}, {} });
     }
     for (auto& v : views)
-        render (kit, v.cam, v.w, v.h, 2, v.kitPx, &v.depth, nullptr, unlit);
+        render (kit, v.cam, v.w, v.h, 2, v.kitPx, &v.depth, nullptr);
     std::vector<std::uint32_t> drPx;
 
     const char* frames = pos.size() > 1 && std::strcmp (pos[0], "--frames") == 0 ? pos[1] : nullptr;
@@ -296,7 +295,7 @@ int main (int argc, char** argv)
                 c2.cx -= (float) bx; c2.cy -= (float) by;
                 const DepthMap dm { v.depth.data(), v.w, v.h, bx, by };
                 t0 = std::chrono::steady_clock::now();
-                render (dr.mesh(), c2, bw, bh, 2, drPx, nullptr, &dm, unlit);
+                render (dr.mesh(), c2, bw, bh, 2, drPx, nullptr, &dm);
                 drawMs += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
                 for (int y = 0; y < bh; ++y)
                     for (int x = 0; x < bw; ++x) over (v.x + bx + x, v.y + by + y, drPx[(size_t) y * bw + x]);

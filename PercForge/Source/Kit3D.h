@@ -464,9 +464,9 @@ struct DepthMap
 // The camera's f, cx, cy are in output pixels. Horizontal bands are rendered on several threads; within a band
 // the nearest triangle per sample is found first and only that one is shaded.
 // depthOut (optional) receives the depth of each output pixel (its nearest sample); behind (optional) hides what is
-// behind an earlier render. unlit: every material is drawn in its own flat colour, no light (and cheaper).
+// behind an earlier render.
 inline void render (const Mesh& m, const Camera& cam, int w, int h, int ss, std::vector<std::uint32_t>& out,
-                    std::vector<float>* depthOut = nullptr, const DepthMap* behind = nullptr, bool unlit = false)
+                    std::vector<float>* depthOut = nullptr, const DepthMap* behind = nullptr)
 {
     out.assign ((size_t) w * (size_t) h, 0u);
     if (depthOut != nullptr) depthOut->assign ((size_t) std::max (0, w) * (size_t) std::max (0, h), 0.0f);
@@ -504,15 +504,6 @@ inline void render (const Mesh& m, const Camera& cam, int w, int h, int ss, std:
         const int y1 = std::min (h * ss - 1, (int) std::ceil (std::max ({ a.sy, b.sy, c.sy })));
         if (x0 > x1 || y0 > y1) continue;
         st.push_back ({ (int) ti, x0, x1, y0, y1, 1.0f / area });
-    }
-
-    // unlit: each material's colour as it is (its diffuse colour, linear -> sRGB)
-    std::vector<std::uint32_t> flatColour (m.mats.size());
-    for (size_t i = 0; i < m.mats.size(); ++i)
-    {
-        auto byte = [] (float c) { return (std::uint32_t) std::lround (255.0f * std::pow (detail::clamp01 (c), 1.0f / 2.2f)); };
-        const V3 kd = m.mats[i].kd;
-        flatColour[i] = 0xff000000u | (byte (kd.x) << 16) | (byte (kd.y) << 8) | byte (kd.z);
     }
 
     constexpr int bandRows = 24;   // output rows per band
@@ -568,7 +559,6 @@ inline void render (const Mesh& m, const Camera& cam, int w, int h, int ss, std:
             {
                 if (tid[idx] < 0) continue;
                 const auto& t = m.tris[(size_t) tid[idx]];
-                if (unlit) { col[idx] = flatColour[(size_t) t.mat]; continue; }
                 const float q0 = q0b[idx], q1 = q1b[idx], q2 = 1.0f - q0 - q1;
                 const V3 pa = m.pos[(size_t) t.v[0]], pb = m.pos[(size_t) t.v[1]], pc = m.pos[(size_t) t.v[2]];
                 V3 nn;
