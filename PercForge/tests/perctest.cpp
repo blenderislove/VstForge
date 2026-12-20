@@ -3,6 +3,7 @@
 // PercForge engine tests: multi-hit detection, channel strip, glue, velocity-aware sample picking.
 // Plain g++, no JUCE:  PercForge/tests/run.sh
 #include "DrumEngine.h"
+#include "FootTech.h"
 #include "Trigger.h"
 #include "MultiHit.h"
 #include "Grooves.h"
@@ -1454,8 +1455,26 @@ static void testHatPedal()
     check (route && tail < 1e-3, "hi-hat pedal: open / half / closed by CC4, shutting it closes the open hat", tail);
 }
 
+// foot techniques from the kicks' timing: gallop pair = heel-toe slide, very fast double kick = swivel on each foot,
+// soft spaced kicks = heel down, the rest heel up
+static void testFootTech()
+{
+    std::vector<FootStroke> k;
+    k.push_back ({ 0.0, 0.9f }); k.push_back ({ 0.1, 0.8f });                       // gallop
+    k.push_back ({ 1.0, 0.3f }); k.push_back ({ 1.6, 0.3f });                       // soft, spaced
+    k.push_back ({ 2.2, 0.9f });                                                    // a loud single
+    for (int i = 0; i < 12; ++i) k.push_back ({ 3.0 + i * 0.047, 0.9f });           // 32nds at 160 BPM
+    classifyKicks (k);
+    bool ok = k[0].tech == FootTech::Slide && k[1].tech == FootTech::Slide && ! k[0].left && ! k[1].left
+           && k[2].tech == FootTech::HeelDown && k[3].tech == FootTech::HeelDown && k[4].tech == FootTech::HeelUp;
+    int swivels = 0, lefts = 0;
+    for (size_t i = 5; i < k.size(); ++i) { swivels += k[i].tech == FootTech::Swivel; lefts += k[i].left; }
+    check (ok && swivels == 12 && lefts == 6, "foot technique: slide, heel down, heel up, swivel on fast double kick", swivels);
+}
+
 int main()
 {
+    testFootTech();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();

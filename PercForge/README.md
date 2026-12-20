@@ -324,6 +324,12 @@ closed and put the real openness in the pedal controller. PercForge now listens 
 open stroke plays the half-open hat, fully down the closed hat, and shutting the pedal closes a ringing open hat
 even when the module sends no pedal note.
 
+**Foot technique.** Drummers play the bass drum in different ways, and PercForge works out which from the timing
+of the kicks: heel up (the usual stroke, the leg drives), heel down (soft, spaced kicks, ankle only), heel-toe slide
+(two quick strokes with one foot, the foot sliding up the board) and swivel (runs too fast for the ankle: the foot
+pivots on its ball, one stroke each way). The 3D drummer plays them that way, and the Grooves grid marks them on the
+kick lane: sw = swivel, sl = heel-toe slide, hd = heel down, a dot = the left foot (double pedal).
+
 **Kick punch.** **Kick punch** at the top of the Mixer (0 = off) lays a deep thump (a short sweep down to about
 48 Hz) and a beater click (around 3.5 kHz) under every kick, before the kick bus EQ and compressor: the extra layer
 metal mixes use so the kick cuts through loud guitars. The Death metal preset turns it up.

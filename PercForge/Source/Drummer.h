@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include "Kit3D.h"
+#include "FootTech.h"
 
 namespace perc3d
 {
@@ -157,7 +158,7 @@ public:
         {
             case None: return;
             case RightFoot: kick (now, v); return;
-            case LeftKick:  leftKick = { now, v }; usedLeftKick = true; lastKickT = now; lastKickLeft = true; return;
+            case LeftKick:  footStroke (1, now, v); leftKick = { now, v }; usedLeftKick = true; lastKickT = now; lastKickLeft = true; return;
             case HatFoot:
                 hatClosed = 1.0f;
                 // a hat stroke calls the left foot straight back from the second kick pedal (unless it kicked just now)
@@ -203,10 +204,13 @@ public:
         }
         lastKickT = now;
         lastKickLeft = left;
+        footStroke (left ? 1 : 0, now, v);
         if (left) { leftKick = { now, v }; usedLeftKick = true; }
         else { rightFoot = { now, v }; nod = { now, 0.5f * v }; }
     }
     bool lastKickWasLeft() const { return lastKickLeft; }   // for tests
+    perc::FootTech footTechnique (int foot) const { return tech[(size_t) foot]; }   // 0 = right (kick), 1 = left on kick 2
+    float footYaw (int foot) const { return yaw[(size_t) foot]; }                  // for tests: the swivel
     float leftFootOnKick() const { return leftOnKick; }       // 0 on the hi-hat pedal .. 1 on the second kick pedal
 
     // the kicks coming up, in seconds from now (sorted), from what the Grooves preview plays: a run's first kick goes
@@ -307,6 +311,24 @@ private:
     bool usedLeftKick = false, placed = false, posed = false;
     static constexpr double kLeftFootStays = 0.45;   // seconds the left foot stays on the second pedal after its last kick
     double hatCalled = -100.0;                       // the last hi-hat pedal stroke: the left foot goes back for it
+    // foot technique per kick foot (FootTech.h), read from this foot's last strokes as they come
+    std::array<perc::FootTech, 2> tech { perc::FootTech::HeelUp, perc::FootTech::HeelUp };
+    std::array<double, 2> footLast { -100.0, -100.0 }, footPrev { -100.0, -100.0 }, techT { -100.0, -100.0 };
+    std::array<float, 2> yaw {}, heelLift {}, slideFwd {};
+    std::array<int, 2> swivelSide { 1, 1 };
+    void footStroke (int f, double now, float v)
+    {
+        const double g1 = now - footLast[(size_t) f], g2 = footLast[(size_t) f] - footPrev[(size_t) f];
+        auto& t = tech[(size_t) f];
+        if (g1 <= perc::kSwivelGap && g2 <= perc::kSwivelGap) t = perc::FootTech::Swivel;
+        else if (g1 <= perc::kSlideGap)                          t = perc::FootTech::Slide;
+        else if (v < perc::kHeelDownVel && g1 >= perc::kHeelDownGap) t = perc::FootTech::HeelDown;
+        else                                                      t = perc::FootTech::HeelUp;
+        if (t == perc::FootTech::Swivel) swivelSide[(size_t) f] = -swivelSide[(size_t) f];   // the heel swings the other way
+        footPrev[(size_t) f] = footLast[(size_t) f];
+        footLast[(size_t) f] = now;
+        techT[(size_t) f] = now;
+    }
     double lastKickT = -100.0;
     std::array<double, 24> ahead {};   // expected kick times
     int nAhead = 0;
@@ -504,12 +526,33 @@ private:
         const V3 heels[2] { kickHeel, leftHeel };
         const float angles[2] { kickAngle, leftAngle };
         const float th = 0.43f * U, sn = 0.42f * U, foot = 0.25f * U;
+        // foot technique (FootTech.h): heel up lifts the heel off the board (the leg drives), heel down keeps it on
+        // (ankle only), a heel-toe slide moves the foot up the board for its second stroke, a swivel turns the heel
+        // left and right around the ball of the foot, one stroke each way
+        for (int i = 0; i < 2; ++i)
+        {
+            const double since = now - techT[(size_t) i];
+            const bool recent = since < 0.5;
+            const auto t = tech[(size_t) i];
+            const float liftTarget = ! recent ? 0.03f * U
+                                   : t == perc::FootTech::HeelDown ? 0.0f
+                                   : t == perc::FootTech::HeelUp ? 0.075f * U : 0.05f * U;
+            heelLift[(size_t) i] += (liftTarget - heelLift[(size_t) i]) * smooth (0.04f);
+            const float yawTarget = recent && t == perc::FootTech::Swivel ? 0.32f * (float) swivelSide[(size_t) i] : 0.0f;
+            yaw[(size_t) i] += (yawTarget - yaw[(size_t) i]) * smooth (0.018f);
+            slideFwd[(size_t) i] = t == perc::FootTech::Slide && recent ? 0.05f * U * (float) std::exp (-since / 0.15) : 0.0f;
+        }
+        const float onKick[2] { 1.0f, std::clamp (leftOnKick, 0.0f, 1.0f) };   // the left foot only on the second pedal
         for (int i = 0; i < 2; ++i)
         {
             P.hip[i] = P.pelvis + V3 { (i == 0 ? -1.0f : 1.0f) * 0.10f * U, -0.04f * U, 0.02f * U };
             const V3 fdir = tilt (fwd(), up(), angles[i]);
-            P.ankle[i] = heels[i] + up() * (0.07f * U) + fwd() * (0.03f * U);
-            P.toe[i] = heels[i] + fdir * foot + up() * (0.03f * U);
+            const float lift = heelLift[(size_t) i] * onKick[i], slide = slideFwd[(size_t) i] * onKick[i];
+            const float turn = yaw[(size_t) i] * onKick[i];
+            P.toe[i] = heels[i] + fdir * foot + up() * (0.03f * U) + fwd() * slide;
+            // the heel swings around the ball of the foot: sideways by the swivel, up by the lift
+            P.ankle[i] = heels[i] + up() * (0.07f * U + lift) + fwd() * (0.03f * U + slide + lift * 0.3f)
+                         + right() * (std::sin (turn) * 0.2f * U);
             V3 d = P.ankle[i] - P.hip[i];
             float dl = std::min (len (d), 0.995f * (th + sn));
             const V3 ax = norm (d);

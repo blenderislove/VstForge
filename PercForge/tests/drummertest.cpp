@@ -123,6 +123,26 @@ int main (int argc, char** argv)
         for (double t : grid (1.0, 0.25, 3)) run.push_back (t);
         for (double t : grid (2.0, 0.083, 4)) run.push_back (t);
         feet ("run, 8ths, run", run, "RRLRLRRRRRRLR");
+        // foot technique: a gallop pair slides, a very fast run swivels (the heel turning side to side)
+        {
+            Drummer d;
+            d.place (kit);
+            d.aim (kit.objs[(size_t) kit.findObject ("Kick")], Drummer::Kick, 0);
+            d.strike (0, 0.9f, 0.0); d.strike (0, 0.9f, 0.1);
+            const bool slide = d.footTechnique (0) == perc::FootTech::Slide;
+            float maxYaw = 0.0f;
+            for (int i = 0; i < 16; ++i)
+            {
+                d.strike (0, 0.9f, 1.0 + i * 0.047);
+                d.update (1.0 + i * 0.047 + 0.02);
+                maxYaw = std::max (maxYaw, std::abs (d.footYaw (0)));
+            }
+            const bool swivel = d.footTechnique (0) == perc::FootTech::Swivel && maxYaw > 0.1f;
+            footBad += slide && swivel ? 0 : 1;
+            std::printf ("  feet technique: gallop pair %s, fast run %s (heel turns %.2f rad)\n",
+                         perc::footTechName (d.footTechnique (0) == perc::FootTech::Swivel && slide ? perc::FootTech::Slide : perc::FootTech::HeelUp),
+                         perc::footTechName (d.footTechnique (0)), maxYaw);
+        }
 
         // with the kicks known in advance (the Grooves preview): a run starts at its first kick, and the left foot is
         // on the second pedal before it

@@ -8,6 +8,7 @@
 #include "BeatGen.h"
 #include "TriggerView.h"
 #include "StepEditor.h"
+#include "FootTech.h"
 
 // Reads a MIDI file: every track's note-ons in seconds, the length rounded up to whole bars
 inline std::shared_ptr<perc::GrooveSeq> loadGroove (const juce::File& f)
@@ -1329,6 +1330,10 @@ private:
         }
         auto r = area.reduced (8);
         auto head = r.removeFromTop (16);
+        // the feet key (drawn with the kicks below) takes the right of the header, left of the Say toggle
+        auto footKey = head.withTrimmedRight (sayButton.isVisible() ? 160 : 0);
+        footKey = footKey.removeFromRight (250);
+        head.setRight (footKey.getX() - 6);
         g.setColour (Colours::text);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText (genMode ? genInfo()
@@ -1384,6 +1389,67 @@ private:
             const float y = (float) lanes.getY() + laneH * (float) lane;
             g.setColour (Colours::accent2.withAlpha (0.35f + 0.65f * e.velocity));
             g.fillRect (x, y + laneH * 0.15f, juce::jmax (2.0f, (float) lanes.getWidth() / 400.0f), laneH * 0.7f);
+        }
+        // feet: how each kick is played (FootTech.h). A coloured line under swivel / heel-toe slide / heel down strokes,
+        // the technique's mark where it starts, a dot under kicks the left foot plays
+        {
+            const int noteField = perc::fieldIndex ("note");
+            const int kickNote = (int) proc.apvts.getRawParameterValue (PercForgeProcessor::paramId (0, noteField))->load();
+            const int kick2Note = (int) proc.apvts.getRawParameterValue (PercForgeProcessor::paramId (29, noteField))->load();
+            std::vector<perc::FootStroke> ks;
+            std::vector<int> kNotes;
+            for (const auto& e : current->events)
+                if (e.note == kickNote || e.note == kick2Note)
+                {
+                    ks.push_back ({ e.time, e.velocity, e.note == kick2Note });
+                    kNotes.push_back (e.note);
+                }
+            perc::classifyKicks (ks);
+            auto techColour = [] (perc::FootTech t)
+            {
+                return t == perc::FootTech::Swivel ? juce::Colour (0xffff8a3d) : t == perc::FootTech::Slide ? juce::Colour (0xff5ad1ff)
+                                                                              : juce::Colour (0xffb0b0b0);
+            };
+            g.setFont (juce::FontOptions (9.0f, juce::Font::bold));
+            float lastMarkRight = -1e9f;
+            perc::FootTech lastTech = perc::FootTech::HeelUp;
+            double lastT = -1.0;
+            for (size_t i = 0; i < ks.size(); ++i)
+            {
+                const auto lane = (size_t) (std::find (notes.begin(), notes.end(), kNotes[i]) - notes.begin());
+                const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (ks[i].t / current->length);
+                const float y = (float) lanes.getY() + laneH * (float) lane;
+                if (ks[i].left)
+                {
+                    g.setColour (Colours::text.withAlpha (0.8f));
+                    g.fillEllipse (x - 1.5f, y + laneH * 0.86f, 3.0f, 3.0f);
+                }
+                const auto t = ks[i].tech;
+                if (t != perc::FootTech::HeelUp)
+                {
+                    g.setColour (techColour (t));
+                    g.fillRect (x - 1.5f, y + laneH * 0.8f, juce::jmax (4.0f, (float) lanes.getWidth() / 250.0f), 3.0f);
+                    const bool starts = t != lastTech || ks[i].t - lastT > 0.3;
+                    if (starts && x >= lastMarkRight)
+                    {
+                        g.drawText (perc::footTechMark (t), juce::Rectangle<float> (x + 2.0f, y - 1.0f, 18.0f, laneH * 0.5f),
+                                    juce::Justification::topLeft, false);
+                        lastMarkRight = x + 18.0f;
+                    }
+                }
+                lastTech = t;
+                lastT = ks[i].t;
+            }
+            if (! ks.empty())
+            {
+                // the key, at the right of the header
+                g.setFont (juce::FontOptions (9.5f));
+                auto key = footKey;
+                g.setColour (techColour (perc::FootTech::Swivel));   g.drawText ("sw swivel", key.removeFromLeft (56), juce::Justification::centredLeft);
+                g.setColour (techColour (perc::FootTech::Slide));    g.drawText ("sl heel-toe", key.removeFromLeft (62), juce::Justification::centredLeft);
+                g.setColour (techColour (perc::FootTech::HeelDown)); g.drawText ("hd heel down", key.removeFromLeft (70), juce::Justification::centredLeft);
+                g.setColour (Colours::text);                         g.drawText (juce::CharPointer_UTF8 ("\xe2\x80\xa2 left foot"), key, juce::Justification::centredLeft);
+            }
         }
         if (cursorSec > 0.0 && cursorSec < current->length)
         {
