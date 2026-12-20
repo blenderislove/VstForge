@@ -24,11 +24,15 @@ static const Piece kPieces[] {
     { "Kick", Drummer::Kick, 0, -1, -1 }, { "Snare", Drummer::Snare, 1, 2, 3 }, { "Tom1", Drummer::Drum, 7, 16, -1 },
     { "Tom2", Drummer::Drum, 8, 17, -1 }, { "Tom3", Drummer::Drum, 9, 18, -1 }, { "HiHat", Drummer::Hat, 4, 19, 6 },
     { "Ride", Drummer::Ride, 12, 13, 23 }, { "Crash1", Drummer::Cymbal, 10, 21, -1 }, { "Crash2", Drummer::Cymbal, 11, 22, -1 },
+    { "FloorTom2", Drummer::Drum, 30, 31, -1 }, { "Crash3", Drummer::Cymbal, 24, -1, -1 }, { "China", Drummer::Cymbal, 14, -1, -1 },
+    { "Splash", Drummer::Cymbal, 15, -1, -1 }, { "Splash2", Drummer::Cymbal, 25, -1, -1 }, { "Stack", Drummer::Cymbal, 26, -1, -1 },
+    { "Cowbell", Drummer::Other, 27, -1, -1 }, { "Tambourine", Drummer::Other, 28, -1, -1 },
 };
 
 struct Ev { double t; int pad; float vel; };
 
-// two bars of groove (hats, kick, snare), a bar on the ride with double kicks, then a tom fill into a crash
+// two bars of groove (hats, kick, snare), a bar on the ride with double kicks, then a tom fill into a crash, then
+// one hit on each of the extra pieces
 static std::vector<Ev> groove()
 {
     std::vector<Ev> e;
@@ -60,6 +64,11 @@ static std::vector<Ev> groove()
     e.push_back ({ t + 2 * beat, 11, 0.9f });
     e.push_back ({ t + 2 * beat, 1, 0.9f });
     e.push_back ({ t + 2 * beat, 0, 0.9f });
+    // then every extra piece once: second floor tom, third crash, china, splashes, stack, cowbell, tambourine
+    t += 4 * beat;
+    const int extra[] { 30, 24, 14, 15, 25, 26, 27, 28 };
+    for (int i = 0; i < 8; ++i)
+        e.push_back ({ t + i * beat * 0.75, extra[i], 0.85f });
     std::stable_sort (e.begin(), e.end(), [] (const Ev& a, const Ev& b) { return a.t < b.t; });
     return e;
 }

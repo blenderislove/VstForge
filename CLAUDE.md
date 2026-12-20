@@ -24,7 +24,7 @@ and shares Windows builds made by GitHub Actions. Keep explanations to the user 
 - `PercForge/Source`: `Params.h` (parameters), `Sounds.h` (sound library / kits), `DrumEngine.h` (synthesis, modal
   body model, sample buckets, per-pad `PadStrip` EQ + compressor before the Space send, glue compressor; plain C++),
   `MultiHit.h` (multi-hit take detection + velocities; plain C++), `KitView.h` (all pads as a 3D drum kit: the model
-  `PercForge/model/drumkit.obj` + `.mtl` is built in, objects matched to pads by name (kPieces), rendered by `Kit3D.h`
+  `PercForge/model/drumkit.obj` + `.mtl` is built in (the Blender core kit + parts appended by `tools/add_kit_parts.py`: FloorTom2, Crash3, China, Splash, Splash2, Stack(+Bottom), Cowbell, Tambourine, with stands; re-run it after re-exporting from Blender), objects matched to pads by name (kPieces), rendered by `Kit3D.h`
   (plain C++ software renderer: OBJ/MTL loader, orbit camera, banded multi-threaded rasteriser, ray pick; test
   `tests/kit3dtest.cpp`) into a cached image; zones are projected rings on each part's head; pads with no part = buttons
   under the kit; `Drummer.h` = the drummer who plays every hit (procedural figure + IK, plain C++; sits ~13 degrees back on two glutes

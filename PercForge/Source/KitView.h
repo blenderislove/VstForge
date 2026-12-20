@@ -4,7 +4,9 @@
 //   Kick 0, Snare 1 (+ 2 rimshot = near rim, 3 cross-stick = far rim), Tom1 7 (+16 rim), Tom2 8 (+17), Tom3 /
 //   FloorTom 9 (+18), FloorTom2 / Tom4 30 (+31), HiHat 4 closed (middle), 19 half-open (ring), 6 open (edge),
 //   Crash1 10 / Crash2 11 (right-click: chokes 21 / 22), Crash3 24, Ride 12 bow, 13 bell, 23 edge, China 14,
-//   Splash 15, Splash2 25, Stack 26, Cowbell 27, Tambourine 28. Stands and other parts play nothing.
+//   Splash 15, Splash2 25, Stack 26 (+ StackBottom), Cowbell 27, Tambourine 28. Stands and other parts play nothing.
+// The model came from Blender with the core kit; tools/add_kit_parts.py adds the rest (copies of its own crash and
+// floor tom, a built cowbell and tambourine), so every pad has a part.
 // Pads with no part in the model (and the pedals: 5 hi-hat pedal, 20 foot splash, 29 kick 2) are small buttons
 // along the bottom; adding a part with one of those names to the model replaces its button.
 // Hitting nearer the middle of a drum or cymbal plays harder, like a real head.
@@ -38,7 +40,7 @@ namespace kitview
         { "Ride", Ride, 12, 13, 23 },
         { "Crash1", Cymbal, 10, 21 },     { "Crash2", Cymbal, 11, 22 },     { "Crash3", Cymbal, 24 },
         { "Splash", Cymbal, 15 },         { "Splash2", Cymbal, 25 },
-        { "China", Cymbal, 14 },          { "Stack", Cymbal, 26 },
+        { "China", Cymbal, 14 },          { "Stack", Cymbal, 26 },          { "StackBottom", Cymbal, 26 },
         { "Cowbell", Other, 27 },         { "Tambourine", Other, 28 },
     };
 }
