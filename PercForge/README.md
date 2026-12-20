@@ -323,6 +323,11 @@ share them.
 48 Hz) and a beater click (around 3.5 kHz) under every kick, before the kick bus EQ and compressor: the extra layer
 metal mixes use so the kick cuts through loud guitars. The Death metal preset turns it up.
 
+**Stereo width and mono bass.** Recorded hits play in stereo (the overheads and room hear where each drum sits).
+**Width** in the Drum page's Mics section sets each drum's stereo width: 0 = mono (a solid kick or snare), 1 = as
+recorded, 2 = wider (spread cymbals and toms). **Mono bass** on the Mixer keeps the kick's and toms' low end in the
+middle below the frequency you set (about 100-150 Hz), so the bottom stays solid in mono and on club systems.
+
 **Fills with colour.** Fills now sometimes turn a snare run into a press roll (each stroke buzzes) and play some tom
 accents as rimshots on the tom.
 

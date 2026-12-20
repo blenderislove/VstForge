@@ -51,6 +51,7 @@ public:
         add (0, "sustain", "Sustain");
         // MICS (Full packs)
         add (4, "micClose", "Close");      add (4, "micOH", "Overheads");     add (4, "micRoom", "Room Mic");
+        add (4, "width", "Width");
         // TONE
         add (1, "lowCut", "Low Cut");      add (1, "eqLow", "Low");           add (1, "eqMid", "Mid");
         add (1, "eqMidFreq", "Mid Freq");  add (1, "eqHigh", "High");         add (1, "highCut", "High Cut");

@@ -114,7 +114,7 @@ inline const Section& mixer()
           // on the snare so its crack comes through and the release lets it swell back), a loud short room, and the glue
           // all the way so the whole kit breathes with the kick and snare
           { "Death metal: pumping (squashed)",
-            "kick.eqLow=6 kick.eqMidFreq=330 kick.eqMid=-11 kick.eqHigh=9 kick.compThresh=-30 kick.compRatio=10 kick.compAttack=4 kick.compRelease=45 kick.compMakeup=10 kick.level=3 kickPunch=0.75 "
+            "kick.eqLow=6 kick.eqMidFreq=330 kick.eqMid=-11 kick.eqHigh=9 kick.compThresh=-30 kick.compRatio=10 kick.compAttack=4 kick.compRelease=45 kick.compMakeup=10 kick.level=3 kickPunch=0.75 monoBass=120 "
             "snare.eqLow=3 snare.eqMidFreq=1900 snare.eqMid=5 snare.eqHigh=6 snare.compThresh=-36 snare.compRatio=12 snare.compAttack=6 snare.compRelease=140 snare.compMakeup=12 snare.room=0.45 "
             "toms.eqLow=4 toms.eqMidFreq=420 toms.eqMid=-7 toms.eqHigh=5 toms.compThresh=-32 toms.compRatio=10 toms.compAttack=4 toms.compRelease=120 toms.compMakeup=10 toms.room=0.4 "
             "hats.eqLow=-12 hats.level=-7 hats.pan=0.3 cymbals.eqLow=-10 cymbals.eqHigh=1 cymbals.compThresh=-26 cymbals.compRatio=4 cymbals.compAttack=5 "

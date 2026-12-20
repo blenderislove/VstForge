@@ -103,9 +103,11 @@ inline const ParamSpec kSpecs[] {
     { "micClose",      "Close Mic",   -40.0f,    6.0f,   0.0f, "dB", false, gShape, false },
     { "micOH",         "Overheads",   -40.0f,    6.0f,   0.0f, "dB", false, gShape, false },
     { "micRoom",       "Room Mic",    -40.0f,    6.0f,   0.0f, "dB", false, gShape, false },
+    // Stereo width of a recorded hit: 0 = mono, 1 = as recorded (default, no change), 2 = wider
+    { "width",         "Width",         0.0f,    2.0f,   1.0f, "",   false, gShape, false },
 };
 constexpr int kNumSpecs = (int) (sizeof (kSpecs) / sizeof (kSpecs[0]));
-constexpr int kNumShapeSpecs = 8;
+constexpr int kNumShapeSpecs = 9;
 constexpr int kFirstStripSpec = kNumSpecs - 10 - kNumShapeSpecs;   // host parameters for these come after the global ones
 
 // Pointer-to-member table, same order as kSpecs
@@ -130,7 +132,7 @@ inline const FieldRef kFields[] {
     { &PadParams::compThresh }, { &PadParams::compRatio }, { &PadParams::compAttack }, { &PadParams::compRelease },
     { &PadParams::compMakeup }, { nullptr, &PadParams::bus },
     { &PadParams::sampleHold }, { &PadParams::lowCut }, { &PadParams::highCut }, { &PadParams::punch }, { &PadParams::sustain },
-    { &PadParams::micClose }, { &PadParams::micOH }, { &PadParams::micRoom },
+    { &PadParams::micClose }, { &PadParams::micOH }, { &PadParams::micRoom }, { &PadParams::width },
 };
 static_assert (sizeof (kFields) / sizeof (kFields[0]) == sizeof (kSpecs) / sizeof (kSpecs[0]), "tables out of sync");
 

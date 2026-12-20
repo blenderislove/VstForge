@@ -316,6 +316,29 @@ static void testBussesAndStereo()
     check (rms (roomOnly, (int) (sr * 0.2), (int) (sr * 2.0)) > 0.005, "bus room send feeds the room (wet rms)", rms (roomOnly, (int) (sr * 0.2), (int) (sr * 2.0)));
     e6->sampleSets[10].store (nullptr);
 
+    // width: 0 = mono, 2 = twice the recorded side; mono bass: the kick bus's low side goes, the rest stays
+    auto sideRms = [&] (Engine& e)
+    {
+        run (e, L, R, (int) sr, { 0 });
+        double s = 0; for (int i = 0; i < (int) sr; ++i) { const double d = 0.5 * (L[(size_t) i] - R[(size_t) i]); s += d * d; }
+        return std::sqrt (s / sr);
+    };
+    auto w0 = make (1.0f); w0->strokeVariation = 0.0f; w0->cymbalSpots = 0.0f; w0->pads[10].width = 0.0f; w0->sampleSets[10].store (&set);
+    auto w1 = make (1.0f); w1->strokeVariation = 0.0f; w1->cymbalSpots = 0.0f; w1->sampleSets[10].store (&set);
+    auto w2 = make (1.0f); w2->strokeVariation = 0.0f; w2->cymbalSpots = 0.0f; w2->pads[10].width = 2.0f; w2->sampleSets[10].store (&set);
+    const double s0 = sideRms (*w0), s1 = sideRms (*w1), s2 = sideRms (*w2);
+    check (s0 < 1e-7 && std::abs (s2 / s1 - 2.0) < 0.05, "width: 0 = mono, 2 = twice as wide", s2 / s1);
+    auto low = std::make_shared<Sample>();
+    low->sampleRate = sr;
+    for (int i = 0; i < (int) sr * 2; ++i) { const float t = (float) i / (float) sr; low->data.push_back (0.3f * std::sin (kTwoPi * 55.0f * t) * std::exp (-t)); low->side.push_back (0.2f * std::sin (kTwoPi * 50.0f * t) * std::exp (-t)); }
+    SampleSet lowSet; lowSet.buckets[2].push_back (low);
+    auto m0 = make (1.0f); m0->strokeVariation = 0.0f; m0->cymbalSpots = 0.0f; m0->pads[10].bus = 0; m0->sampleSets[10].store (&lowSet);
+    auto m1 = make (1.0f); m1->strokeVariation = 0.0f; m1->cymbalSpots = 0.0f; m1->pads[10].bus = 0; m1->monoBassHz = 150.0f; m1->sampleSets[10].store (&lowSet);
+    auto m2 = make (1.0f); m2->strokeVariation = 0.0f; m2->cymbalSpots = 0.0f; m2->monoBassHz = 150.0f; m2->sampleSets[10].store (&lowSet);   // the cymbal bus: untouched
+    const double b0 = sideRms (*m0), b1 = sideRms (*m1), b2 = sideRms (*m2);
+    check (b1 < b0 * 0.2 && std::abs (b2 - b0) < b0 * 1e-4, "mono bass: the kick's low end in the middle, cymbals untouched", 20.0 * std::log10 (b1 / b0));
+    for (auto* e : { w0.get(), w1.get(), w2.get(), m0.get(), m1.get(), m2.get() }) e->sampleSets[10].store (nullptr);
+
     // a second hit 0.3 s later must not cut the first one (sampled pads ring on)
     auto e4 = make (1.0f); e4->sampleSets[10].store (&set);
     run (*e4, L, R, (int) sr, { 0, (int) (sr * 0.3) });

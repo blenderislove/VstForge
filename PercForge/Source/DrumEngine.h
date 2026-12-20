@@ -113,6 +113,7 @@ struct PadParams
     float micClose      = 0.0f;
     float micOH         = 0.0f;
     float micRoom       = 0.0f;
+    float width         = 1.0f;   // a stereo hit's width: 0 = mono, 1 = as recorded, 2 = wider
 };
 
 // ---------------------------------------------------------------- group busses
@@ -341,7 +342,7 @@ public:
         const float velGain = (1.0f - p.velSens) + p.velSens * std::pow (vel, 1.5f);
         const float gain = velGain * chaosLevel * std::pow (10.0f, p.level / 20.0f);
         const float angle = (std::clamp (p.pan, -1.0f, 1.0f) + 1.0f) * kPi * 0.25f;
-        gainS = gain;   // a stereo sample's width rides on top of the pan
+        gainS = gain * std::clamp (p.width, 0.0f, 2.0f);   // a stereo sample's width rides on top of the pan
         gainL = gain * std::cos (angle) * 1.41421356f;
         gainR = gain * std::sin (angle) * 1.41421356f;
         sendAmt = p.space;
@@ -1420,6 +1421,8 @@ public:
     float strokeVariation = 1.0f;   // 0 = every cymbal stroke the same (tests, renders)
     bool realCymbals = true;
     float harder = 0.0f;                          // -0.5 .. 0.5: every hit softer / harder
+    float monoBassHz = 0.0f;                      // > 0: kick and toms in mono below this frequency (0 = off)
+    std::array<std::array<float, 2>, kNumBuses> monoBassState {};
     float kickPunch = 0.0f;                       // 0 .. 1: a sub thump and beater click under every kick (0 = off)
     float cymbalSpots = 0.0f;                     // 0 .. 1: each cymbal stroke lands on a slightly different spot (0 = off)
     float snareBuzz = 0.0f;                       // 0 .. 1: how much the snare wires buzz with the kick and toms
@@ -1507,6 +1510,26 @@ public:
                 if (plugged)
                     ins->processInsert (busL[b], busR[b], c);
                 delays[(size_t) b].process (busL[b], busR[b], c, busDelay[(size_t) b].load (std::memory_order_relaxed));
+                if (monoBassHz > 0.0f && (b == 0 || b == 2))
+                {
+                    // mono bass: the kick's and toms' low end in the middle (the side signal loses everything under
+                    // monoBassHz, 12 dB/octave), so the bottom stays solid on any system and in mono
+                    // (a 2nd-order high-pass on the side: TPT state-variable filter, Butterworth)
+                    const float g = std::tan (kPi * std::min (monoBassHz, 0.45f * (float) sr) / (float) sr), k = 1.41421356f;
+                    const float a1 = 1.0f / (1.0f + g * (g + k));
+                    auto& ms = monoBassState[(size_t) b];
+                    for (int i = 0; i < c; ++i)
+                    {
+                        const float m = 0.5f * (busL[b][i] + busR[b][i]), sd = 0.5f * (busL[b][i] - busR[b][i]);
+                        const float v1 = a1 * (ms[0] + g * (sd - ms[1]));
+                        const float v2 = ms[1] + g * v1;
+                        ms[0] = 2.0f * v1 - ms[0];
+                        ms[1] = 2.0f * v2 - ms[1];
+                        const float hs = sd - k * v1 - v2;
+                        busL[b][i] = m + hs;
+                        busR[b][i] = m - hs;
+                    }
+                }
                 const float g = dbToGain (bp.level), pan = std::clamp (bp.pan, -1.0f, 1.0f);
                 const float gl = g * (pan > 0.0f ? 1.0f - pan : 1.0f), gr = g * (pan < 0.0f ? 1.0f + pan : 1.0f);
                 float* oL = L;

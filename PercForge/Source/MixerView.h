@@ -95,6 +95,11 @@ public:
                      "A deep thump and a beater click under every kick, so it cuts through loud guitars (0 = off)");
         punchCell.slider.setTextValueSuffix ("");
         punchCell.slider.setNumDecimalPlacesToDisplay (2);
+        setupHarder (monoCell, "monoBass", "Mono bass", busColour (2),
+                     "Keeps the kick's and toms' low end in the middle below this frequency (about 100-150 Hz), "
+                     "so the bottom stays solid in mono and on any system (0 = off)");
+        monoCell.slider.setTextValueSuffix (" Hz");
+        monoCell.slider.setNumDecimalPlacesToDisplay (0);
         // separate outputs: each bus, and the room, can go to its own output (to mix the drums in the host)
         for (int k = 0; k < perc::Engine::kNumOuts; ++k)
         {
@@ -192,21 +197,22 @@ public:
             auto row = area.removeFromTop (26);
             presetButton.setBounds (row.removeFromLeft (170).reduced (0, 2));
             outButtons[(size_t) perc::kNumBuses].setBounds (row.removeFromRight (190).reduced (0, 2));   // the room
-            // the four kit-wide sliders share what is left of the row
-            const int each = (row.getWidth() - 10) / 4;
+            // the five kit-wide sliders get a row of their own
+            row = area.removeFromTop (26);
+            const int each = (row.getWidth() + 10) / 5;
             auto place = [&] (Cell& c, int labelW, int boxW)
             {
-                row.removeFromLeft (10);
-                auto cb = row.removeFromLeft (each - 10);
+                auto cb = row.removeFromLeft (each).withTrimmedRight (10);
                 c.label.setBounds (cb.removeFromLeft (labelW));
                 c.slider.setSliderStyle (juce::Slider::LinearHorizontal);
                 c.slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, boxW, 18);
                 c.slider.setBounds (cb);
             };
-            place (harderAll, 70, 52);
-            place (buzzCell, 68, 40);
-            place (spotsCell, 78, 40);
-            place (punchCell, 66, 40);
+            place (harderAll, 66, 46);
+            place (buzzCell, 64, 38);
+            place (spotsCell, 74, 38);
+            place (punchCell, 62, 38);
+            place (monoCell, 62, 52);
         }
         area.removeFromTop (4);
         const int colW = area.getWidth() / perc::kNumBuses;
@@ -392,6 +398,7 @@ private:
     Cell buzzCell;                                   // "Snare buzz"
     Cell spotsCell;                                  // "Cymbal spots"
     Cell punchCell;                                  // "Kick punch"
+    Cell monoCell;                                   // "Mono bass"
     juce::Array<juce::File> found;   // the plugin list of the open menu
     std::unique_ptr<juce::FileChooser> chooser;
     std::array<juce::Rectangle<int>, perc::kNumBuses> columns;

@@ -77,7 +77,10 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   short comb (0.1-0.5 ms, +-0.45) + low shelf by spot (edge/bell), the comb delay swept by a decaying 3-6 Hz wobble (hats
   barely), level-normalised; tested in perctest `testCymbalSpots`. `kickPunch` (appended, 0 = off; the death metal Mixer preset sets 0.75): `Engine::renderPunch` = per kick-bus hit a
   sine swept ~160 -> 48 Hz (tau 16 ms, decay 110 ms) + a 3 ms band-passed click at 3.5 kHz into the kick bus before its
-  EQ/comp, two alternating layers. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:
+  EQ/comp, two alternating layers. Per-pad spec `width` (appended last, gShape, `kNumShapeSpecs` 9; 0 = mono, 1 = as recorded, 2 = wider) scales
+  `gainS` (the hit's side); global `monoBass` (Hz, appended, 0 = off; death preset 120) = a 2nd-order TPT high-pass on
+  the side of the kick (0) and toms (2) busses after their inserts (`monoBassState`). Mixer: the five kit-wide sliders
+  have their own row. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:
   per-mic-group files close/oh/room -> `Sample::mics`, mixed by the pad's `micClose/micOH/micRoom` + global `micClose/...`). Packs are built
   outside git by `tools/make_packs.py` (FLAC), then `tools/pack_to_ogg.py SRC OUT --q 4` makes the Ogg Vorbis packs that
   ship (`rr_for`: hi-hat closed/pedal and ride bow keep up to 8 takes; the processor's `maxHits` loads 64 / 32 of them;
