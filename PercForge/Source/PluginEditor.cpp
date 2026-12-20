@@ -169,6 +169,7 @@ PercForgeEditor::PercForgeEditor (PercForgeProcessor& p)
     kitView.setDrummerShown ((bool) proc.apvts.state.getProperty ("showDrummer", true));
     kitView.onDrummerShown = [this] (bool on) { proc.apvts.state.setProperty ("showDrummer", on, nullptr); };
     kitView.setMulticam ((bool) proc.apvts.state.getProperty ("kitMulticam", false));
+    kitView.onPlay = [this] { grooves.togglePlay(); };
     kitView.onViewChanged = [this]
     {
         proc.apvts.state.setProperty ("kitMulticam", kitView.isMulticam(), nullptr);
@@ -572,6 +573,7 @@ void PercForgeEditor::timerCallback()
     }
     kitView.setSelected (selectedPad);
     kitView.setLook (kitLookKey());
+    kitView.setPlaying (proc.groovePlayer.nowPlaying() != nullptr);
     kitView.setLearning (learning);
     kitView.setHatPedal (proc.getHatPedal());
     {
