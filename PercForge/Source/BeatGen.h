@@ -20,6 +20,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <array>
 #include <vector>
 
 namespace beatgen
@@ -50,6 +51,7 @@ struct Style
     int num = 4, den = 4;      // time signature; the bar is num * 4 / den quarter notes long (7/8 = 3.5)
     const char* groups = nullptr;   // odd meters: the pulse groups in eighths ("223" = 2+2+3); none = every beat
     float feel = 0.0f;         // where the style sits: > 0 laid back (snare late), < 0 pushed (on top); 0 = from its group
+    bool konnakol = false;     // fills are konnakol phrases: tihais (a phrase three times, landing on 1) or odd groupings
 };
 
 // where a style sits against the beat (beats the snare moves; + = late): its own, or its group's habit
@@ -82,6 +84,27 @@ inline std::vector<int> pulseSteps (const Style& st)
     else
         for (int b = 0; b < st.num; ++b) p.push_back ((int) std::lround (b * perEighth * 2.0));
     return p;
+}
+// Konnakol (South Indian spoken rhythm): the syllables for a group of n strokes (Ta Ki Ta = 3, Ta Ka Di Mi = 4 ...)
+inline const char* konnakolWord (int n, int i)
+{
+    static const char* const w[10][9] {
+        {}, { "Ta" }, { "Ta", "Ka" }, { "Ta", "Ki", "Ta" }, { "Ta", "Ka", "Di", "Mi" }, { "Ta", "Di", "Gi", "Na", "Thom" },
+        { "Ta", "Ka", "Ta", "Ka", "Di", "Mi" }, { "Ta", "Ki", "Ta", "Ta", "Ka", "Di", "Mi" },
+        { "Ta", "Ka", "Di", "Mi", "Ta", "Ka", "Jo", "Nu" }, { "Ta", "Ka", "Di", "Mi", "Ta", "Ka", "Ta", "Ki", "Ta" } };
+    if (n < 1 || n > 9 || i < 0) return nullptr;
+    return w[n][i % n];
+}
+// the syllable for a step of a bar: counted inside its beat (or its odd-meter group), as a drummer would say it
+inline const char* konnakolAt (const std::vector<int>& pulses, int steps, int step)
+{
+    if (pulses.empty() || step < 0 || step >= steps) return nullptr;
+    size_t g = 0;
+    while (g + 1 < pulses.size() && pulses[g + 1] <= step) ++g;
+    const int start = pulses[g], end = g + 1 < pulses.size() ? pulses[g + 1] : steps;
+    int n = end - start, i = step - start;
+    if (n > 9 && n % 2 == 0) { n /= 2; if (i % 2 != 0) return nullptr; i /= 2; }   // long groups: count in eighths
+    return konnakolWord (n, i);
 }
 inline std::string meterName (const Style& st) { return std::to_string (st.num) + "/" + std::to_string (st.den); }
 
@@ -329,6 +352,25 @@ inline const std::vector<Style>& styles()
         { "Death metal: gallop on the bell", "Metal: death", 16, 180, kBell,
           { { kKick, "x.xxx.xxx.xxx.xx" }, { kSnare, "....X.......X..." }, { kCym, "x.x.x.x.x.x.x.x." } },
           0.0f, false, false, false, true, true },
+        // konnakol: grooves counted in South Indian syllables, fills that are konnakol phrases (tihais, odd groupings)
+        { "Konnakol: Ta Ka Di Mi groove", "Konnakol", 16, 100, kHat,
+          { { kKick, "x.....x...x....." }, { kSnare, "....X.......X..." }, { kCym, "x.x.x.x.x.x.x.x." } },
+          0.0f, true, false, false, false, false, 4, 4, nullptr, 0.0f, true },
+        { "Konnakol: Ta Ki Ta (threes over four)", "Konnakol", 16, 110, kRide,
+          { { kKick, "x..x..x..x..x.x." }, { kSnare, "....X.......X..." }, { kCym, "X..x..X..x..X.x." } },
+          0.0f, false, false, false, false, false, 4, 4, nullptr, 0.0f, true },
+        { "Konnakol: fives over two bars (Ta Di Gi Na Thom)", "Konnakol", 16, 115, kRide,
+          { { kKick, "x....x....x....x....x....x....x." }, { kSnare, "....X.......X.......X.......X..." }, { kCym, "x.x." } },
+          0.0f, false, false, false, false, false, 4, 4, nullptr, 0.0f, true },
+        { "Konnakol: misra chapu (7/8, Ta Ki Ta Ta Ka Di Mi)", "Konnakol", 14, 120, kRide,
+          { { kKick, "x.....x...x..." }, { kSnare, "......X.....x." }, { kCym, "x.x.x.x.x.x.x." } },
+          0.0f, false, false, false, false, false, 7, 8, "322", 0.0f, true },
+        { "Konnakol: khanda chapu (5/8, Ta Ka Ta Ki Ta)", "Konnakol", 10, 130, kHat,
+          { { kKick, "x...x....." }, { kSnare, "....X...x." }, { kCym, "x.x.x.x.x." } },
+          0.0f, false, false, false, false, false, 5, 8, "23", 0.0f, true },
+        { "Konnakol metal: fives on the double kick", "Konnakol", 16, 150, kChina,
+          { { kKick, "x" }, { kSnare, "X....X....X....X....X....X....X." }, { kCym, "x...x...x...x...x...x...x...x..." } },
+          0.0f, false, false, false, true, true, 4, 4, nullptr, 0.0f, true },
     };
     return s;
 }
@@ -545,7 +587,7 @@ inline const char* partName (int p)
     return n[std::clamp (p, 0, kNumParts - 1)];
 }
 
-struct Hit { double beat; int note; float vel; };
+struct Hit { double beat; int note; float vel; const char* say = nullptr; };   // say: its konnakol syllable (or none)
 
 class Rng
 {
@@ -671,7 +713,7 @@ inline std::vector<Hit> generate (const Settings& set)
     }
     const bool cymIsHat = cym == kHat;
 
-    struct StepHit { int step; int note; float vel; double sub; float fillPos = -1.0f; };   // sub: fraction of a step (rolls); fillPos 0..1 inside a fill
+    struct StepHit { int step; int note; float vel; double sub; float fillPos = -1.0f; const char* say = nullptr; };   // sub: fraction of a step (rolls); fillPos 0..1 inside a fill
     std::vector<Hit> out;
     // feel: the snare (and a little the cymbals) late = laid back, early = pushed
     const float feelBeats = set.feel == 1 ? 0.0f : set.feel == 2 ? 0.035f : set.feel == 3 ? -0.02f : styleFeel (st);
@@ -900,7 +942,7 @@ inline std::vector<Hit> generate (const Settings& set)
             const bool triplets = ! tripletGrid && (set.fillFeel == 2 || (set.fillFeel == 0 && barRng.chance (0.3f)));
             const int toms[] { kSnare, kTomHi, kTomMid, kFloor };
             // hits of a fill in beats from the bar start (converted to steps + fractions below)
-            struct F { double t; int note; float vel; };
+            struct F { double t; int note; float vel; const char* say = nullptr; };
             std::vector<F> fh;
             bool rudimentFill = false;   // a paradiddle fill keeps its own sticking and accents (no extra colour)
             const double t0 = from * stepBeats, lenBeats = len * stepBeats;
@@ -963,7 +1005,70 @@ inline std::vector<Hit> generate (const Settings& set)
                 }
                 fh.insert (fh.end(), add.begin(), add.end());
             };
-            if (! triplets)
+            // konnakol fills: phrases spoken and played (each syllable on its own drum, every group starting with
+            // an accent and the kick): a tihai (one phrase three times with equal gaps, the last stroke on the next 1,
+            // where the band lands) or odd groupings (5s, 7s, 3s) running across the beat
+            auto syllableDrum = [] (const char* say)
+            {
+                const std::string sy (say);
+                if (sy == "Ta") return (int) kSnare;
+                if (sy == "Ka" || sy == "Ki") return (int) kTomHi;
+                if (sy == "Di" || sy == "Gi" || sy == "Jo") return (int) kTomMid;
+                if (sy == "Thom") return (int) kKick;
+                return (int) kFloor;   // Mi, Na, Nu
+            };
+            auto konnakolPhrase = [&] (int size, int count, double at, double unit, float accent)
+            {
+                for (int i = 0; i < count; ++i)
+                {
+                    const char* say = konnakolWord (size, i);
+                    const float v = i == 0 ? accent : (64.0f + 30.0f * (float) i / (float) size) / 127.0f;
+                    fh.push_back ({ at + i * unit, syllableDrum (say), v, say });
+                    if (i == 0 && ! st.metal) fh.push_back ({ at, kKick, 0.8f });
+                }
+            };
+            auto playKonnakol = [&] (int n, double unit)
+            {
+                // a tihai: 3 P + 2 G = n + 1 (the third phrase's last stroke is the band's hit on the next 1)
+                int bestP = 0, bestG = 0;
+                for (int p : { 5, 7, 3, 4, 9 })
+                {
+                    const int rest = n + 1 - 3 * p;
+                    if (rest >= 0 && rest % 2 == 0 && rest / 2 <= 4) { bestP = p; bestG = rest / 2; break; }
+                }
+                if (bestP > 0 && barRng.chance (0.65f))
+                {
+                    for (int k = 0; k < 3; ++k)
+                        konnakolPhrase (bestP, k == 2 ? bestP - 1 : bestP, t0 + k * (bestP + bestG) * unit, unit, (96.0f + 14.0f * (float) k) / 127.0f);
+                    return;
+                }
+                // odd groupings across the beat: 5s and 7s, filled up with 3s and 4s
+                int at = 0;
+                while (at < n)
+                {
+                    const int left = n - at;
+                    int g = left;
+                    if (left > 4)
+                    {
+                        const int options[] { 5, 7, 3 };
+                        g = 0;
+                        for (int tries = 0; tries < 6 && g == 0; ++tries)
+                        {
+                            const int c = options[barRng.below (3)];
+                            if (c <= left && (left - c == 0 || left - c >= 3)) g = c;
+                        }
+                        if (g == 0) g = left >= 7 ? 4 : left;
+                    }
+                    konnakolPhrase (std::min (g, 9), g, t0 + at * unit, unit, (92.0f + 30.0f * (float) at / (float) n) / 127.0f);
+                    at += g;
+                }
+            };
+            if (st.konnakol)
+            {
+                const int stride = steps >= 32 ? 2 : 1;
+                playKonnakol (len / stride, stride * stepBeats);
+            }
+            else if (! triplets)
             {
                 const int kind = pickFill (barRng, st.metal ? 5 : 10, lastFill);
                 const int stride = steps >= 32 ? 2 : 1;   // double-time styles fill in 16ths, not 32nds
@@ -1096,7 +1201,7 @@ inline std::vector<Hit> generate (const Settings& set)
                 const double sp = x.t / stepBeats + 1e-9;
                 const int s0 = std::min (steps - 1, (int) sp);
                 h.push_back ({ s0, x.note, x.vel, std::max (0.0, sp - s0 - 1e-9) < 1e-6 ? 0.0 : sp - s0,
-                               (float) std::clamp ((x.t - t0) / std::max (1e-6, lenBeats), 0.0, 1.0) });
+                               (float) std::clamp ((x.t - t0) / std::max (1e-6, lenBeats), 0.0, 1.0), x.say });
             }
             if (st.metal)   // a double kick under the fill (16ths: every other step in double-time styles)
                 for (int s0 = from; s0 < steps; s0 += steps >= 32 ? 2 : 1)
@@ -1234,6 +1339,12 @@ inline std::vector<Hit> generate (const Settings& set)
         Rng human (set.seed * 2246822519u + (uint32_t) bar * 3266489917u + (uint32_t) set.style * 7u);
         const float drift = 1.0f + 0.04f * std::sin ((float) bar * 0.9f + (float) (set.seed % 7u));
         const float breathe = set.live ? 1.0f + 0.035f * std::sin ((float) bar * 6.2831853f / 8.0f + (float) (set.seed % 5u)) : 1.0f;
+        // what is said on a step: a konnakol fill's own syllable where it plays, else the count of the beat
+        auto sayAt = [&] (int step) -> const char*
+        {
+            for (const auto& y : h) if (y.step == step && y.sub == 0.0 && y.say != nullptr) return y.say;
+            return konnakolAt (pulses, steps, step);
+        };
         for (const auto& x : h)
         {
             double t = (x.step + x.sub) * stepBeats;
@@ -1265,7 +1376,8 @@ inline std::vector<Hit> generate (const Settings& set)
                 const float progress = (float) ((bar * barLen + t) / totalBeats), c = std::clamp (set.crescendo, -1.0f, 1.0f);
                 accent *= c > 0.0f ? 1.0f - 0.6f * c * (1.0f - progress) : 1.0f + 0.6f * c * progress;
             }
-            out.push_back ({ bar * barLen + t, rim ? kRim : x.note, std::clamp (x.vel * partGain * accent, 1.0f / 127.0f, 1.0f) });
+            out.push_back ({ bar * barLen + t, rim ? kRim : x.note, std::clamp (x.vel * partGain * accent, 1.0f / 127.0f, 1.0f),
+                             x.say != nullptr ? x.say : x.sub == 0.0 ? sayAt (x.step) : nullptr });
         }
     }
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });

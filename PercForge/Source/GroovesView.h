@@ -314,6 +314,7 @@ public:
         genRect = r.withHeight (kGenHeight);
         layoutGenerator (genRect.reduced (8));
         stepEditor.setBounds (rollRect);
+        sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
         showMode();
     }
 
@@ -422,6 +423,11 @@ private:
                             "so each lands on its own track");
         perDrum.setToggleState (settings->getBoolValue ("genPerDrum", false), juce::dontSendNotification);
         perDrum.onClick = [this] { settings->setValue ("genPerDrum", perDrum.getToggleState()); regenerate (false); };
+        addAndMakeVisible (sayButton);
+        sayButton.setTooltip ("Show how the beat is spoken in konnakol (South Indian rhythm syllables: Ta Ka Di Mi, Ta Ki Ta ...) "
+                              "under the notes; the syllable being played lights up. Say it along to feel the groupings.");
+        sayButton.setToggleState (settings->getBoolValue ("showKonnakol", true), juce::dontSendNotification);
+        sayButton.onClick = [this] { settings->setValue ("showKonnakol", sayButton.getToggleState()); repaint (rollRect); };
         loadFollow();
         dynamicsButton.setTooltip ("Each part at its own level: the verse softer, intro and bridge a little, the chorus full");
         setupCombo (feelBox, { "Auto", "Straight", "Triplets" });
@@ -725,6 +731,7 @@ private:
     {
         for (auto* c : genControls()) c->setVisible (genMode);
         stepEditor.setVisible (genMode && editing);
+        sayButton.setVisible (genMode && ! editing);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &filter, &openButton, &revealButton, &autoPlay })
             c->setVisible (! genMode);
         dragHandle.repaint();
@@ -954,7 +961,7 @@ private:
         auto seq = std::make_shared<perc::GrooveSeq>();
         const double secPerBeat = 60.0 / bpm;
         for (const auto& h : hits)
-            seq->events.push_back ({ h.beat * secPerBeat, h.note, h.vel });
+            seq->events.push_back ({ h.beat * secPerBeat, h.note, h.vel, h.say });
         seq->bpm = bpm;
         for (double b : beatgen::barStarts (sections)) seq->barStarts.push_back (b * secPerBeat);
         seq->bars = (int) seq->barStarts.size() - 1;
@@ -1333,6 +1340,10 @@ private:
             if (std::find (notes.begin(), notes.end(), e.note) == notes.end()) notes.push_back (e.note);
         std::sort (notes.begin(), notes.end(), std::greater<int>());
         const int labelW = kLabelW;
+        // konnakol: a lane under the notes with what is said on each stroke (generated grooves only)
+        const bool spoken = sayButton.getToggleState()
+                            && std::any_of (current->events.begin(), current->events.end(), [] (const perc::GrooveSeq::Event& e) { return e.say != nullptr; });
+        auto sayLane = spoken ? r.removeFromBottom (18) : juce::Rectangle<int>();
         auto lanes = r;
         auto labels = lanes.removeFromLeft (labelW);
         const float laneH = (float) lanes.getHeight() / (float) juce::jmax (1, (int) notes.size());
@@ -1397,7 +1408,35 @@ private:
                 bar += song[(size_t) i].bars;
             }
         }
-        if (proc.groovePlayer.nowPlaying() == current.get())
+        const bool playingThis = proc.groovePlayer.nowPlaying() == current.get();
+        if (spoken)
+        {
+            // each syllable once per time; skipped where they would overlap; the one being played now lit up
+            const int sayX = lanes.getX();
+            g.setColour (Colours::dimText);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText ("Say", labels.getX(), sayLane.getY(), labelW - 6, sayLane.getHeight(), juce::Justification::centredRight, true);
+            const double now = playingThis ? proc.groovePlayer.position() : -1.0;
+            double lastTime = -1.0, nowTime = -1.0;
+            for (const auto& e : current->events)
+                if (e.say != nullptr && e.time <= now) nowTime = e.time;
+            float lastRight = -1e9f;
+            for (const auto& e : current->events)
+            {
+                if (e.say == nullptr || std::abs (e.time - lastTime) < 1e-4) continue;
+                lastTime = e.time;
+                const float x = (float) sayX + (float) lanes.getWidth() * (float) (e.time / current->length);
+                const bool lit = std::abs (e.time - nowTime) < 1e-4;
+                const juce::String txt (e.say);
+                const float w = (float) txt.length() * 6.5f + 2.0f;
+                if (x < lastRight && ! lit) continue;
+                g.setColour (lit ? Colours::accent : txt == "Ta" ? Colours::text : Colours::dimText);
+                g.setFont (juce::FontOptions (lit ? 12.0f : 10.0f, lit ? juce::Font::bold : juce::Font::plain));
+                g.drawText (txt, juce::Rectangle<float> (x, (float) sayLane.getY(), w + 8.0f, (float) sayLane.getHeight()), juce::Justification::centredLeft, false);
+                lastRight = x + w;
+            }
+        }
+        if (playingThis)
         {
             const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (proc.groovePlayer.position() / current->length);
             g.setColour (Colours::accent);
@@ -1416,6 +1455,7 @@ private:
     juce::ComboBox styleBox, barsBox, fillBox, fillLenBox, cymBox, feelBox, sameBox, varyBox, partBox, stopsBox;
     juce::ToggleButton liveButton { "Live drummer" };
     juce::ToggleButton dynamicsButton { "Part dynamics" }, perDrum { "Drag: one track per drum" };
+    juce::ToggleButton sayButton { "Say it (konnakol)" };
     juce::ComboBox timeFeelBox, crescBox;
     static constexpr float kCresc[] { 0.0f, 0.5f, 1.0f, -0.5f, -1.0f };
     juce::TextButton followButton { "Kick follows the band..." };

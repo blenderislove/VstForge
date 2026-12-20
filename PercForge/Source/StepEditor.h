@@ -155,6 +155,17 @@ public:
                 }
             }
         }
+        // konnakol: how each step is said, counted in its beat (Ta Ka Di Mi) or odd group (Ta Ki Ta ...)
+        g.setColour (Colours::dimText);
+        g.setFont (juce::FontOptions (juce::jlimit (8.0f, 11.0f, cw * 0.42f)));
+        g.drawText ("Say", sayRow.withWidth (labels.getWidth() - 8), juce::Justification::centredRight, true);
+        for (int c = 0; c < cols; ++c)
+            if (const char* say = beatgen::konnakolAt (pulses, steps, c % steps))
+            {
+                g.setColour (isPulse (c % steps) ? Colours::text : Colours::dimText);
+                g.drawText (say, juce::Rectangle<float> ((float) grid.getX() + cw * (float) c, (float) sayRow.getY(), cw, (float) sayRow.getHeight()),
+                            juce::Justification::centred, false);
+            }
         // bar lines
         g.setColour (Colours::accent2.withAlpha (0.7f));
         for (int b = 0; b <= cols / steps; ++b)
@@ -181,6 +192,7 @@ public:
         titleRect = head;
         hintRect = r.removeFromTop (16);
         r.removeFromTop (4);
+        sayRow = r.removeFromBottom (18);
         labels = r.removeFromLeft (96);
         grid = r;
     }
@@ -237,7 +249,7 @@ private:
     juce::String title;
     char paintWith = 0;
     std::pair<int, int> lastCell { -1, -1 };
-    juce::Rectangle<int> titleRect, hintRect, labels, grid;
+    juce::Rectangle<int> titleRect, hintRect, labels, grid, sayRow;
     juce::ComboBox addBox, lengthBox;
     juce::TextButton clearButton { "Clear" }, revertButton { "Revert" }, saveButton { "Save as my style" },
                      deleteButton { "Delete" }, doneButton { "Done" };

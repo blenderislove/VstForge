@@ -321,6 +321,14 @@ metal mixes use so the kick cuts through loud guitars. The Death metal preset tu
 **Fills with colour.** Fills now sometimes turn a snare run into a press roll (each stroke buzzes) and play some tom
 accents as rimshots on the tom.
 
+**Konnakol.** Konnakol is South Indian spoken rhythm: every stroke has a syllable (Ta Ka Di Mi for four, Ta Ki Ta
+for three, Ta Di Gi Na Thom for five...). With **Say it (konnakol)** ticked, the beat generator shows the syllables
+under the notes and lights up the one being played, and Edit steps shows how each step is said, so you can speak
+the groove along. The "Konnakol" styles also fill in konnakol: a tihai (one phrase played three times with equal
+gaps, its last stroke landing on the 1 with the band) or groupings of 5s and 7s across the beat, each syllable on
+its own drum (Ta = snare, Ka/Ki = high tom, Di/Gi = mid tom, Mi/Na = floor tom, Thom = kick). There are odd-meter
+ones too: misra chapu (7/8) and khanda chapu (5/8).
+
 **Separate outputs (mix the drums in your DAW).** PercForge has 8 stereo outputs: 1 = main, 2 = Kick, 3 = Snare,
 4 = Toms, 5 = Hats, 6 = Cymbals, 7 = Perc, 8 = Room (Space). The **Main / Out n** button under each bus name (and
 **Room: ...** at the top) sends that bus to its own output instead of the main one. In REAPER: on the PercForge track

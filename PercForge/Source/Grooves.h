@@ -12,7 +12,7 @@ namespace perc
 {
 struct GrooveSeq
 {
-    struct Event { double time; int note; float velocity; };
+    struct Event { double time; int note; float velocity; const char* say = nullptr; };   // say: konnakol syllable (static text)
     std::vector<Event> events;   // note-ons, sorted by time (seconds)
     double length = 0.0;         // seconds, whole bars
     double bpm = 120.0;

@@ -887,6 +887,28 @@ static void testBeatGen()
         }
         check (rims > 0 && bounces > 0, "beat generator: press rolls and tom rimshots in fills", rims * 1000 + bounces);
     }
+    {
+        // konnakol: syllables counted in each beat / odd group; konnakol styles fill with tihais landing on the 1
+        using namespace beatgen;
+        const std::vector<int> four { 0, 4, 8, 12 };
+        const bool words = std::string (konnakolAt (four, 16, 4)) == "Ta" && std::string (konnakolAt (four, 16, 5)) == "Ka"
+                        && std::string (konnakolAt (four, 16, 7)) == "Mi";
+        int konStyle = -1;
+        for (int i = 0; i < (int) styles().size(); ++i) if (styles()[(size_t) i].konnakol && styles()[(size_t) i].num == 4) { konStyle = i; break; }
+        int tihais = 0, unsaid = 0, total = 0;
+        for (uint32_t seed = 1; seed <= 12; ++seed)
+        {
+            Settings k; k.style = konStyle; k.bars = 4; k.fillEvery = 1; k.fillLength = 2; k.variation = 0.3f; k.seed = seed; k.live = false;
+            const auto hits = generate (k);
+            for (const auto& h : hits) { ++total; if (h.say == nullptr) ++unsaid; }
+            // a tihai in 16ths: 5 strokes, a rest, 5, a rest, 4 (the 5th is the band's 1): accents 6 sixteenths apart
+            std::vector<double> starts;
+            for (const auto& h : hits) if (h.say != nullptr && std::string (h.say) == "Thom") starts.push_back (h.beat);
+            for (size_t i = 0; i + 1 < starts.size(); ++i)
+                if (std::abs (starts[i + 1] - starts[i] - 1.5) < 0.02 && std::abs (std::fmod (starts[i + 1] + 1.5, 4.0)) < 0.02) ++tihais;
+        }
+        check (words && konStyle >= 0 && tihais > 0 && unsaid < total / 4, "beat generator: konnakol syllables, tihai fills", tihais);
+    }
     // time signatures: bar lengths, beats where the groups start, songs that change meter
     {
         using namespace beatgen;
