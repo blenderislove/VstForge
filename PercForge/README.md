@@ -319,6 +319,11 @@ mixer, the room and the bus plugins. Load it again from the same menu in any pro
 files live in your user folder under `PercForge/Sounds` ("Show the folder" opens it), so you can back them up or
 share them.
 
+**E-drum hi-hat.** Roland TD modules (and most others) send the open-hat note for every pedal position above
+closed and put the real openness in the pedal controller. PercForge now listens to it: with the pedal half down an
+open stroke plays the half-open hat, fully down the closed hat, and shutting the pedal closes a ringing open hat
+even when the module sends no pedal note.
+
 **Kick punch.** **Kick punch** at the top of the Mixer (0 = off) lays a deep thump (a short sweep down to about
 48 Hz) and a beater click (around 3.5 kHz) under every kick, before the kick bus EQ and compressor: the extra layer
 metal mixes use so the kick cuts through loud guitars. The Death metal preset turns it up.

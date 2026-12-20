@@ -582,20 +582,33 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     using Ev = perc::Humanizer::Event;
     std::array<Ev, 1024> evs;
     int ne = 0;
+    float livePedal = engine.hatPedal;   // the pedal as it is at each MIDI message of this block
     for (const auto meta : midi)
     {
         const auto msg = meta.getMessage();
         const int when = juce::jlimit (0, numSamples - 1, meta.samplePosition);
         if (msg.isController() && msg.getControllerNumber() == 4 && ne < (int) evs.size())   // hi-hat pedal
-            evs[(size_t) ne++] = { when, 1, 0, (float) msg.getControllerValue() / 127.0f };
+        {
+            livePedal = (float) msg.getControllerValue() / 127.0f;
+            hatPedalSeen = true;
+            evs[(size_t) ne++] = { when, 1, 0, livePedal };
+        }
         if (msg.isNoteOn())
         {
             int lp = learnPad.load();
             if (lp >= 0 && learnPad.compare_exchange_strong (lp, -1))
                 learnedNote.store ((lp << 8) | msg.getNoteNumber());
             const int mapped = noteMap[(size_t) msg.getNoteNumber()].load (std::memory_order_relaxed);
-            if (ne < (int) evs.size())
-                evs[(size_t) ne++] = { when, 0, mapped >= 0 ? mapped : msg.getNoteNumber(), msg.getFloatVelocity() };
+            const int note = mapped >= 0 ? mapped : msg.getNoteNumber();
+            // a live open-hat stroke with a pedal (CC4) plays as open / half-open / closed by where the pedal is
+            const int openHat = (int) engine.pads[6].note;
+            if (hatPedalSeen && note == openHat && ne < (int) evs.size())
+            {
+                const int pad = engine.livePadForOpenHat (livePedal);
+                evs[(size_t) ne++] = { when, pad == 6 ? 0 : 3, pad == 6 ? note : pad, msg.getFloatVelocity() };
+            }
+            else if (ne < (int) evs.size())
+                evs[(size_t) ne++] = { when, 0, note, msg.getFloatVelocity() };
         }
         else if (msg.isAftertouch() && msg.getAfterTouchValue() >= 64 && ne < (int) evs.size())
         {
@@ -652,7 +665,7 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             renderTo (pos, e.offset - pos);
             pos = e.offset;
         }
-        if (e.type == 1)      { engine.hatPedal = e.value; engine.hatPedalShown.store (e.value); }
+        if (e.type == 1)      engine.setHatPedal (e.value);
         else if (e.type == 2) engine.chokeNote (e.note);
         else if (e.type == 3) engine.triggerPad (e.note, e.value);
         else                  engine.noteOn (e.note, e.value);
@@ -758,6 +771,8 @@ void PercForgeProcessor::loadOwnOutputs()
 // like the old REAPER script)
 perc::HumanRole PercForgeProcessor::humanRole (const perc::Humanizer::Event& e) const
 {
+    if (e.type == 3 && e.note >= 0 && e.note < perc::kNumPads && engine.pads[(size_t) e.note].bus == 3)
+        return perc::HumanRole::hats;   // a live hi-hat stroke sent straight to its pad (pedal position)
     if (e.type != 0) return perc::HumanRole::other;
     if (e.note == 51 || e.note == 53 || e.note == 59) return perc::HumanRole::hats;
     for (int p = 0; p < perc::kNumPads; ++p)

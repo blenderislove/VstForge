@@ -1436,8 +1436,27 @@ static void testKickPunch()
     check (d == 0.0, "kick punch: not on the snare");
 }
 
+// the e-drum hi-hat pedal: an open-hat stroke plays open / half-open / closed by the pedal; shutting the pedal
+// closes a ringing open hat
+static void testHatPedal()
+{
+    auto ePtr = std::make_unique<Engine>();
+    auto& e = *ePtr;
+    e.prepare (48000.0);
+    const bool route = e.livePadForOpenHat (0.0f) == 6 && e.livePadForOpenHat (0.5f) == 19 && e.livePadForOpenHat (1.0f) == 4;
+    std::vector<float> L (48000), R (48000);
+    e.setHatPedal (0.0f);
+    e.triggerPad (6, 0.9f);
+    e.render (L.data(), R.data(), 4800);
+    e.setHatPedal (1.0f);
+    e.render (L.data(), R.data(), 9600);   // 60 ms close, then quiet
+    double tail = 0; for (int i = 4800; i < 9600; ++i) tail = std::max (tail, (double) std::abs (L[(size_t) i]));
+    check (route && tail < 1e-3, "hi-hat pedal: open / half / closed by CC4, shutting it closes the open hat", tail);
+}
+
 int main()
 {
+    testHatPedal();
     testKickPunch();
     testCymbalSpots();
     testSnareBuzz();

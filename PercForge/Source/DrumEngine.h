@@ -1227,6 +1227,28 @@ public:
                 triggerPad (p, velocity);
     }
 
+    // the e-drum hi-hat pedal (MIDI CC4, 0 = up/open .. 1 = down/closed). Pressing it shut closes a ringing open
+    // or half-open hat, as the real cymbals clamp together, even when the module sends no pedal note for a slow close.
+    void setHatPedal (float closed)
+    {
+        if (closed >= kHatShut && hatPedal < kHatShut)
+            for (int p : { 6, 19, 20 })
+                for (auto& v : voices[(size_t) p])
+                    if (v.active) v.choke (60.0f);
+        hatPedal = closed;
+        hatPedalShown.store (closed);
+    }
+    // which hi-hat pad a live open-hat stroke plays, from the pedal: open, half-open (pad 19), or closed (pad 4).
+    // Modules like Roland's TD send their open-hat note for every position above "closed", with the real openness
+    // only in CC4.
+    int livePadForOpenHat (float closed) const
+    {
+        if (closed >= kHatShut) return 4;
+        if (closed >= 0.3f) return 19;
+        return 6;
+    }
+    static constexpr float kHatShut = 0.88f;
+
     // an e-drum cymbal grabbed: stop the pads on this note
     void chokeNote (int note)
     {
