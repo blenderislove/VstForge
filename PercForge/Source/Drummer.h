@@ -304,7 +304,7 @@ private:
 
     // hair: locks hanging from the back and sides of the head, each a short chain of points (Verlet: gravity,
     // swing, keeping its shape, kept out of the head and shoulders). A few dozen points: cheap next to the drawing.
-    static constexpr int kLocks = 22, kLockPts = 4;
+    static constexpr int kLocks = 36, kLockPts = 7;   // a full head of shoulder-length hair
     struct Lock { V3 p[kLockPts], prev[kLockPts]; float ang = 0, height = 0; };
     std::array<Lock, kLocks> locks;
     bool hairInit = false, hairMoving = false;
@@ -474,10 +474,10 @@ private:
         (void) across;
         for (int i = 0; i < 2; ++i)
             P.shoulder[i] = P.chest + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.20f * U) - spine * (0.035f * U) - fwd() * (0.005f * U);
-        P.neck = P.chest + spine * (0.07f * U);
+        P.neck = P.chest + spine * (0.09f * U);
         // the head comes forward of the leaning-back body and looks down at the kit
         P.headFwd = norm (tilt (fwd(), up() * -1.0f, deg (14.0f) + nodNow * 0.5f));
-        P.head = P.neck + up() * (0.115f * U) + fwd() * (0.035f * U);
+        P.head = P.neck + up() * (0.165f * U) + fwd() * (0.04f * U);
         hair (dt);
 
         // arms: two bones, elbows out and down
@@ -576,7 +576,7 @@ private:
     // how it hangs at rest: over the hair cap and down, parted away from the face. Every point keeps its own thickness
     // off the cap and the skull, so no strand sinks into the head.
     V3 capCentre() const { return P.head + up() * (0.042f * U) - P.headFwd * (0.032f * U); }
-    static float lockRadius (int i) { return (0.026f - 0.006f * (float) i); }
+    static float lockRadius (int i) { return 0.03f * (1.0f - 0.65f * (float) i / (float) (kLockPts - 1)); }
     void keepOffHead (V3& p, int i) const
     {
         const float r = lockRadius (i) * U;
@@ -613,20 +613,20 @@ private:
             keepOffHead (rest[i], i);   // lying on the head
         }
     }
-    static constexpr float kLockSeg = 0.06f;
+    static constexpr float kLockSeg = 0.062f;
 
     void hair (float dt)
     {
         if (! hairInit || dt >= 0.5f)
         {
-            // the whole scalp: 5 around the crown, 9 on the upper ring (the front ones part to the sides), 8 low on
+            // the whole scalp: 8 around the crown, 15 on the upper ring (the front ones part to the sides), 13 low on
             // the back and sides
             for (int k = 0; k < kLocks; ++k)
             {
                 auto& lk = locks[(size_t) k];
-                if (k < 5)       { lk.height = 1.2f;  lk.ang = -2.4f + 4.8f * (float) k / 4.0f; }
-                else if (k < 14) { lk.height = 0.6f;  lk.ang = -2.3f + 4.6f * (float) (k - 5) / 8.0f; }
-                else             { lk.height = 0.0f;  lk.ang = -1.9f + 3.8f * (float) (k - 14) / 7.0f; }
+                if (k < 8)       { lk.height = 1.2f;  lk.ang = -2.5f + 5.0f * (float) k / 7.0f; }
+                else if (k < 23) { lk.height = 0.6f;  lk.ang = -2.35f + 4.7f * (float) (k - 8) / 14.0f; }
+                else             { lk.height = 0.0f;  lk.ang = -1.95f + 3.9f * (float) (k - 23) / 12.0f; }
                 V3 rest[kLockPts];
                 lockRest (lk, rest);
                 for (int i = 0; i < kLockPts; ++i) lk.p[i] = lk.prev[i] = rest[i];
@@ -693,7 +693,7 @@ private:
         add ("chrome", { 0.8f, 0.8f, 0.8f }, Material::Chrome);
         add ("felt", { 0.85f, 0.85f, 0.82f }, Material::Head);
         add ("seat", { 0.03f, 0.03f, 0.03f }, Material::Hardware);
-        add ("eye", { 0.01f, 0.01f, 0.012f }, Material::Painted, 0.6f);
+        add ("eye", { 1.0f, 1.0f, 1.0f }, Material::Painted, 0.6f);
         add ("belt", { 0.09f, 0.05f, 0.025f }, Material::Painted, 0.3f);
         add ("sole", { 0.75f, 0.73f, 0.68f }, Material::Head);
     }
@@ -877,14 +877,14 @@ private:
         const V3 waist = P.pelvis + sp * (0.06f * U), mid = P.pelvis + sp * (0.25f * U);
         cylinder (P.pelvis + sp * (0.045f * U), P.pelvis + sp * (0.075f * U), 0.137f * U, Belt, 16);
         capsule (waist, mid, 0.13f * U, 0.145f * U, Shirt, 14);
-        capsule (mid, P.chest - sp * (0.02f * U), 0.15f * U, 0.16f * U, Shirt, 14);
+        capsule (mid, P.chest - sp * (0.05f * U), 0.15f * U, 0.155f * U, Shirt, 14);   // its top stays under the neck
         for (int i = 0; i < 2; ++i)
             capsule (mid + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.05f * U) + back * (0.02f * U), P.shoulder[i] - sp * (0.02f * U),
                      0.085f * U, 0.07f * U, Shirt, 12);
         capsule (P.shoulder[0], P.shoulder[1], 0.07f * U, 0.07f * U, Shirt, 12);
         // neck and head: an egg of a skull, jaw, nose, ears, eyes, hair swept back
         const V3 hf = P.headFwd, hs = norm (cross (up(), hf)) * -1.0f;   // head forward, head's left
-        capsule (P.chest + sp * (0.02f * U), P.head - up() * (0.06f * U), 0.05f * U, 0.045f * U, Skin, 10);
+        capsule (P.chest + sp * (0.02f * U), P.head - up() * (0.05f * U), 0.052f * U, 0.046f * U, Skin, 10);   // the neck
         capsule (P.head - up() * (0.03f * U) - hf * (0.005f * U), P.head + up() * (0.035f * U) - hf * (0.012f * U), 0.095f * U, 0.09f * U, Skin, 14);
         capsule (P.head - up() * (0.055f * U) + hf * (0.045f * U), P.head - up() * (0.07f * U) + hf * (0.055f * U), 0.05f * U, 0.035f * U, Skin, 10);
         capsule (P.head - up() * (0.005f * U) + hf * (0.088f * U), P.head - up() * (0.03f * U) + hf * (0.103f * U), 0.016f * U, 0.012f * U, Skin, 6);
@@ -893,8 +893,9 @@ private:
             const float sd = i == 0 ? -1.0f : 1.0f;
             capsule (P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U), P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U) - up() * (0.02f * U),
                      0.022f * U, 0.018f * U, Skin, 6);   // ears
-            capsule (P.head + hs * (sd * 0.036f * U) + hf * (0.083f * U) + up() * (0.012f * U),
-                     P.head + hs * (sd * 0.036f * U) + hf * (0.083f * U) + up() * (0.013f * U), 0.011f * U, 0.011f * U, Eye, 6);
+            // big plain white eyeballs
+            capsule (P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + up() * (0.016f * U),
+                     P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + up() * (0.017f * U), 0.024f * U, 0.024f * U, Eye, 10);
         }
         // hair: a cap over the top and back, a fringe falling forward
         capsule (P.head + up() * (0.04f * U) - hf * (0.03f * U), P.head + up() * (0.045f * U) - hf * (0.035f * U), 0.1f * U, 0.1f * U, Hair, 14);
