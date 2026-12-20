@@ -108,6 +108,19 @@ public:
             setMulticam (multicamButton.getToggleState());
             if (onViewChanged) onViewChanged();
         });
+        // what is drawn over the kit: the names, and the highlights (hits light up, the chosen drum is outlined)
+        toggle (namesButton, "Write the name of each drum and cymbal on the kit", [this]
+        {
+            setOverlays (namesButton.getToggleState(), hitsButton.getToggleState());
+            if (onViewChanged) onViewChanged();
+        });
+        toggle (hitsButton, "Light up each drum as it is hit, and outline the one you picked", [this]
+        {
+            setOverlays (namesButton.getToggleState(), hitsButton.getToggleState());
+            if (onViewChanged) onViewChanged();
+        });
+        namesButton.setToggleState (true, juce::dontSendNotification);
+        hitsButton.setToggleState (true, juce::dontSendNotification);
         views.resize (1);
     }
     ~DrumKitView() override { stopTimer(); }
@@ -135,6 +148,17 @@ public:
         showDrummer = on;
         for (auto& v : views) v.drDirty = true;
         if (on) { drummer.update (now()); startTimerHz (60); }
+        repaint();
+    }
+    bool namesShown() const { return showNames; }
+    bool hitsShown() const { return showHits; }
+    void setOverlays (bool names, bool hits)
+    {
+        namesButton.setToggleState (names, juce::dontSendNotification);
+        hitsButton.setToggleState (hits, juce::dontSendNotification);
+        if (names == showNames && hits == showHits) return;
+        showNames = names;
+        showHits = hits;
         repaint();
     }
     bool isMulticam() const { return multicam; }
@@ -189,7 +213,8 @@ public:
                 if (v.drDirty) renderDrummer (v);
                 if (v.drImage.isValid()) g.drawImage (v.drImage, v.drRect);
             }
-            drawOverlays (g, v.cam);
+            if (showHits) drawOverlays (g, v.cam);
+            else if (hover >= 0) outline (g, v.cam, hover, juce::Colours::white.withAlpha (0.65f), 2.0f);   // still shows what a click plays
             if (multicam)
             {
                 g.setColour (juce::Colours::black.withAlpha (0.55f));
@@ -200,7 +225,7 @@ public:
             }
         }
         drawButtons (g);
-        if (! multicam) drawLabels (g, views[0].cam);
+        if (! multicam && showNames) drawLabels (g, views[0].cam);
         drawHoverName (g);
     }
 
@@ -211,6 +236,8 @@ public:
         kitArea = r;
         drummerButton.setBounds (kitArea.getRight() - 86, kitArea.getY() + 4, 82, 22);
         multicamButton.setBounds (drummerButton.getBounds().translated (0, 26));
+        namesButton.setBounds (multicamButton.getBounds().translated (0, 26));
+        hitsButton.setBounds (namesButton.getBounds().translated (0, 26));
         playButton.setBounds (kitArea.getX() + 4, kitArea.getY() + 4, 96, 26);
         // the starting view framed in the kit area; turning and zooming keep this scale and centre
         perc3d::Camera c = defaultCamera();
@@ -344,7 +371,8 @@ private:
     std::vector<View> views;
     std::array<perc3d::Drummer::Shot, 4> shots {};
     bool multicam = false;
-    juce::TextButton multicamButton { "Multicam" }, playButton { "Play groove" };
+    juce::TextButton multicamButton { "Multicam" }, playButton { "Play groove" }, namesButton { "Names" }, hitsButton { "Highlights" };
+    bool showNames = true, showHits = true;
 
     float yaw = kYaw, pitch = kPitch, zoom = 1.0f, baseF = 500.0f, baseCx = 0, baseCy = 0;
     juce::Rectangle<int> kitArea, buttonArea;

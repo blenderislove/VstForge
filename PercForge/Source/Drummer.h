@@ -175,10 +175,12 @@ public:
         auto& h = hands[(size_t) which];
         h.contact = t.point;
         h.from = t.point;
+        h.gap = now - h.lastHit;   // when this hand will likely play again
         h.lastHit = now;
         h.lastPad = pad;
         h.vel = v;
         if (v > 0.75f) nod = { now, 0.35f * v };
+        feel (now, v, v > 0.6f);
     }
 
     // Double kick: kicks faster than one foot plays alternate between the feet. A run starts at the third kick in a
@@ -207,7 +209,19 @@ public:
         footStroke (left ? 1 : 0, now, v);
         if (left) { leftKick = { now, v }; usedLeftKick = true; }
         else { rightFoot = { now, v }; nod = { now, 0.5f * v }; }
+        feel (now, v, true);
     }
+
+    // how hard the music drives them (0 calm .. 1 flat out), the head's bang (radians forward), the head spin (0..1)
+    float energy (double now) const { return std::min (1.0f, energyLevel * (float) std::exp (-(now - energyT) / kEnergyTau)); }
+    float headBang() const { return bangA; }
+    float headSpin() const { return spinAmt; }
+    bool twirling (int hand, double now) const
+    {
+        const double t = now - twirlStart[(size_t) hand];
+        return twirlStart[(size_t) hand] > hands[(size_t) hand].lastHit && t >= 0.0 && t < kTwirlTime;
+    }
+    int twirls() const { return twirlCount; }
     bool lastKickWasLeft() const { return lastKickLeft; }   // for tests
     perc::FootTech footTechnique (int foot) const { return tech[(size_t) foot]; }   // 0 = right (kick), 1 = left on kick 2
     float footYaw (int foot) const { return yaw[(size_t) foot]; }                  // for tests: the swivel
@@ -295,7 +309,7 @@ public:
 
 private:
     struct Target { V3 point; Limb limb = None; bool setsHat = false; float closure = 0.0f; };
-    struct Hand { V3 contact, from; double lastHit = -100.0; int lastPad = -1; float vel = 0.6f; };
+    struct Hand { V3 contact, from; double lastHit = -100.0, gap = 10.0; int lastPad = -1; float vel = 0.6f; };
     struct Event { double t = -100.0; float vel = 0.0f; };
 
     std::array<Target, kPads> targets {};
@@ -328,6 +342,28 @@ private:
         footPrev[(size_t) f] = footLast[(size_t) f];
         footLast[(size_t) f] = now;
         techT[(size_t) f] = now;
+    }
+    // Feeling it: every hit adds to a running energy (lots of loud hits = high). Kicks and loud backbeats push the
+    // head down (a damped spring, so it bangs and bounces back, and the hair whips): a nod when it's calm, a full
+    // headbang when it's driving. A double-kick run at full energy spins the head round (once every two beats).
+    // A hand with a moment free after an accent twirls its stick.
+    static constexpr float kEnergyTau = 2.5f;
+    static constexpr double kTwirlTime = 0.42;
+    float energyLevel = 0.0f, bangA = 0.0f, bangV = 0.0f, spinAmt = 0.0f, spinPhase = 0.0f, pendingBang = 0.0f;
+    double energyT = -100.0, lastBang = -100.0, beatGap = 0.5, lastTwirl = -100.0;
+    std::array<double, 2> twirlStart { -100.0, -100.0 };
+    int lastTwirlHand = 1, twirlCount = 0;
+    void feel (double now, float v, bool beat)
+    {
+        energyLevel = energy (now) + 0.06f * v;
+        energyLevel = std::min (energyLevel, 1.3f);
+        energyT = now;
+        const double gap = now - lastBang;
+        if (! beat || gap < 0.27) return;
+        if (gap < 1.2) beatGap += (std::clamp (gap, 0.27, 1.0) - beatGap) * 0.3;
+        lastBang = now;
+        const float e = energy (now);
+        pendingBang += (1.0f + 18.0f * e * e) * v;   // radians a second, given to the spring at the next pose
     }
     double lastKickT = -100.0;
     std::array<double, 24> ahead {};   // expected kick times
@@ -373,6 +409,12 @@ private:
         const V3 p = norm (towards - v * dot (towards, v));
         return v * std::cos (a) + p * std::sin (a);
     }
+    // v turned around the unit axis k by angle a (right-handed)
+    static V3 rot (V3 v, V3 k, float a)
+    {
+        const float c = std::cos (a), s1 = std::sin (a);
+        return v * c + cross (k, v) * s1 + k * (dot (k, v) * (1.0f - c));
+    }
     static float ease (double t, float tau) { return t <= 0 ? 0.0f : 1.0f - std::exp (-(float) t / tau); }
 
     // ------------------------------------------------------------------ pose
@@ -380,7 +422,8 @@ private:
     {
         V3 pelvis, chest, neck, head, shoulder[2], elbow[2], hand[2], tip[2];
         V3 hip[2], knee[2], ankle[2], toe[2];
-        V3 headFwd, spine { 0, 1, 0 };
+        V3 headFwd, headUp { 0, 1, 0 }, spine { 0, 1, 0 };
+        float mouth = 0.0f;   // 0 shut .. 1 wide open (shouting along)
     } P;
 
     // a run of three or more quick kicks starts within the next half second
@@ -403,6 +446,24 @@ private:
         // a 41 cm stick is held about a quarter of the way up: 31 cm in front of the hand, the butt behind it
         const float a = 0.29f * U, b = 0.27f * U, stick = kStickFront * U;
         auto smooth = [&] (float tau) { return 1.0f - std::exp (-dt / tau); };
+        const float e = energy (now);
+
+        // the head spring (about 2.6 Hz, bouncy) and the spin
+        {
+            const bool spinning = doubleRun && now - lastKickT < 0.3 && e > 0.7f;
+            spinAmt += ((spinning ? 1.0f : 0.0f) - spinAmt) * smooth (spinning ? 0.5f : 0.8f);
+            spinPhase = std::fmod (spinPhase + dt * kPi / (float) beatGap, 2.0f * kPi);
+            bangV += pendingBang * (1.0f - 0.75f * spinAmt);
+            pendingBang = 0.0f;
+            const float w0 = 2.0f * kPi * 2.6f, zeta = 0.45f;
+            const int n = std::max (1, (int) std::ceil (dt * 240.0f));
+            const float h = dt / (float) n;
+            for (int k = 0; k < n; ++k)
+            {
+                bangV += (-w0 * w0 * bangA - 2.0f * zeta * w0 * bangV) * h;
+                bangA = std::clamp (bangA + bangV * h, -0.25f, 0.7f);
+            }
+        }
 
         // the feet: pedal angle up from the floor (heel down), 3 degrees = pressed
         auto pedal = [&] (const Event& k, float restDeg)
@@ -444,7 +505,27 @@ private:
             const V3 handC = h.contact - dc * stick;
             const V3 dir = tilt (dc, up(), lift);
             handAt[i] = handC + up() * (0.10f * U * lift) - flat * (0.03f * U * lift);
-            tipAt[i] = handAt[i] + dir * stick;
+            // a stick twirl: with a moment free after an accent (and the music going), one turn over the knuckles; only
+            // when it is done before this hand's next stroke is due (going by its last gap), so it never gets cut off
+            const bool fits = t + kTwirlTime + 0.05 < h.gap * 0.95;
+            if (twirlStart[(size_t) i] < h.lastHit && t > 0.25 && t < 1.5 && fits && h.vel > 0.55f && e > 0.35f
+                && now - lastTwirl > 2.2 && (lastTwirlHand != i || now - lastTwirl > 5.0))
+            {
+                twirlStart[(size_t) i] = now;
+                lastTwirl = now;
+                lastTwirlHand = i;
+                ++twirlCount;
+            }
+            V3 sdir = dir;
+            if (twirling (i, now))
+            {
+                const float u = (float) ((now - twirlStart[(size_t) i]) / kTwirlTime);
+                const float turn = 2.0f * kPi * u * u * (3.0f - 2.0f * u);
+                const V3 ax = norm (cross (dir, up()));
+                sdir = rot (dir, ax, turn);
+                handAt[i] = handAt[i] + up() * (0.04f * U * std::sin (kPi * u));   // the hand comes up a little to spin it
+            }
+            tipAt[i] = handAt[i] + sdir * stick;
         }
 
         // the torso leans and turns toward far targets (smoothed, so it sways rather than jumps)
@@ -466,7 +547,9 @@ private:
         const float nodNow = nod.vel * std::exp (-(float) std::max (0.0, now - nod.t) / 0.09f);
         // sitting on the sit bones, a little back of upright (about 13 degrees), relaxed rather than stiff
         P.pelvis = seat + up() * (0.11f * U) - fwd() * (0.01f * U);
-        const V3 spine = norm (up() * (0.50f * U) - fwd() * (0.115f * U) + torsoLean + fwd() * (nodNow * 0.03f * U));
+        const V3 spinDir = fwd() * std::cos (spinPhase) + right() * -std::sin (spinPhase);   // forward, then to their left
+        const V3 spine = norm (up() * (0.50f * U) - fwd() * (0.115f * U) + torsoLean + fwd() * (nodNow * 0.03f * U)
+                               + fwd() * (bangA * 0.12f * U) + spinDir * (spinAmt * 0.04f * U));
         P.spine = spine;
         P.chest = P.pelvis + spine * (0.44f * U);
         const V3 across = norm (cross (spine, fwd()) * -1.0f);   // toward the drummer's left
@@ -475,9 +558,20 @@ private:
         for (int i = 0; i < 2; ++i)
             P.shoulder[i] = P.chest + sideL * ((i == 0 ? -1.0f : 1.0f) * 0.20f * U) - spine * (0.035f * U) - fwd() * (0.005f * U);
         P.neck = P.chest + spine * (0.09f * U);
-        // the head comes forward of the leaning-back body and looks down at the kit
-        P.headFwd = norm (tilt (fwd(), up() * -1.0f, deg (14.0f) + nodNow * 0.5f));
-        P.head = P.neck + up() * (0.165f * U) + fwd() * (0.04f * U);
+        // the head comes forward of the leaning-back body and looks down at the kit; it bangs forward around the neck
+        // and, spinning, circles round it (the face follows the circle)
+        auto headRot = [&] (V3 v)
+        {
+            v = rot (v, { 1.0f, 0.0f, 0.0f }, bangA + nodNow * 0.3f);   // + = forward and down
+            if (spinAmt > 0.001f)
+                v = rot (v, norm (cross (up(), spinDir)), 0.45f * spinAmt);
+            return v;
+        };
+        P.headFwd = norm (headRot (tilt (fwd(), up() * -1.0f, deg (14.0f))));
+        P.headUp = norm (headRot (up()));
+        P.head = P.neck + headRot (up() * (0.165f * U) + fwd() * (0.04f * U));
+        // the mouth opens when it's loud: shouting along in a spin
+        P.mouth += (std::clamp ((e - 0.55f) / 0.45f, 0.0f, 1.0f) * 0.6f + spinAmt * 0.4f - P.mouth) * smooth (0.12f);
         hair (dt);
 
         // arms: two bones, elbows out and down
@@ -568,14 +662,14 @@ private:
     void headFrame (V3& f, V3& l, V3& u) const
     {
         f = P.headFwd;
-        l = norm (cross (up(), f)) * -1.0f;
+        l = norm (cross (P.headUp, f)) * -1.0f;
         u = norm (cross (f, l)) * -1.0f;
         if (u.y < 0) u = u * -1.0f;
     }
     // where a lock starts on the scalp (ang around the head, 0 = the back; height = elevation, pi/2 = the crown) and
     // how it hangs at rest: over the hair cap and down, parted away from the face. Every point keeps its own thickness
     // off the cap and the skull, so no strand sinks into the head.
-    V3 capCentre() const { return P.head + up() * (0.042f * U) - P.headFwd * (0.032f * U); }
+    V3 capCentre() const { return P.head + P.headUp * (0.042f * U) - P.headFwd * (0.032f * U); }
     static float lockRadius (int i) { return 0.03f * (1.0f - 0.65f * (float) i / (float) (kLockPts - 1)); }
     void keepOffHead (V3& p, int i) const
     {
@@ -587,7 +681,7 @@ private:
             if (el < rr && el > 1e-6f) p = c + e * (rr / el);
         };
         out (capCentre(), 0.1f * U + r);
-        out (P.head - up() * (0.03f * U) - P.headFwd * (0.005f * U), 0.097f * U + r);
+        out (P.head - P.headUp * (0.03f * U) - P.headFwd * (0.005f * U), 0.097f * U + r);
         // the face: nothing hangs in front of it; a strand there is moved to the side
         V3 f, l, u;
         headFrame (f, l, u);
@@ -925,39 +1019,43 @@ private:
                      0.085f * U, 0.07f * U, Shirt, 12);
         capsule (P.shoulder[0], P.shoulder[1], 0.07f * U, 0.07f * U, Shirt, 12);
         // neck and head: an egg of a skull, jaw, nose, ears, eyes, hair swept back
-        const V3 hf = P.headFwd, hs = norm (cross (up(), hf)) * -1.0f;   // head forward, head's left
-        capsule (P.chest + sp * (0.02f * U), P.head - up() * (0.05f * U), 0.052f * U, 0.046f * U, Skin, 10);   // the neck
-        capsule (P.head - up() * (0.03f * U) - hf * (0.005f * U), P.head + up() * (0.035f * U) - hf * (0.012f * U), 0.095f * U, 0.09f * U, Skin, 14);
-        capsule (P.head - up() * (0.055f * U) + hf * (0.045f * U), P.head - up() * (0.07f * U) + hf * (0.055f * U), 0.05f * U, 0.035f * U, Skin, 10);
-        capsule (P.head - up() * (0.005f * U) + hf * (0.088f * U), P.head - up() * (0.03f * U) + hf * (0.103f * U), 0.016f * U, 0.012f * U, Skin, 6);
+        const V3 hf = P.headFwd, hu = P.headUp, hs = norm (cross (hu, hf)) * -1.0f;   // head forward, head's left
+        capsule (P.chest + sp * (0.02f * U), P.head - hu * (0.05f * U), 0.052f * U, 0.046f * U, Skin, 10);   // the neck
+        capsule (P.head - hu * (0.03f * U) - hf * (0.005f * U), P.head + hu * (0.035f * U) - hf * (0.012f * U), 0.095f * U, 0.09f * U, Skin, 14);
+        const float drop = P.mouth * 0.025f * U;   // the jaw drops as the mouth opens
+        capsule (P.head - hu * (0.055f * U) - hu * drop + hf * (0.045f * U), P.head - hu * (0.07f * U) - hu * drop + hf * (0.055f * U), 0.05f * U, 0.035f * U, Skin, 10);
+        if (P.mouth > 0.08f)
+            capsule (P.head - hu * (0.07f * U) + hf * (0.09f * U), P.head - hu * (0.07f * U + drop) + hf * (0.088f * U),
+                     0.02f * U, 0.016f * U, Shoe, 8);
+        capsule (P.head - hu * (0.005f * U) + hf * (0.088f * U), P.head - hu * (0.03f * U) + hf * (0.103f * U), 0.016f * U, 0.012f * U, Skin, 6);
         for (int i = 0; i < 2; ++i)
         {
             const float sd = i == 0 ? -1.0f : 1.0f;
-            capsule (P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U), P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U) - up() * (0.02f * U),
+            capsule (P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U), P.head + hs * (sd * 0.094f * U) - hf * (0.01f * U) - hu * (0.02f * U),
                      0.022f * U, 0.018f * U, Skin, 6);   // ears
             // big plain white eyeballs
-            capsule (P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + up() * (0.016f * U),
-                     P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + up() * (0.017f * U), 0.024f * U, 0.024f * U, Eye, 10);
+            capsule (P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + hu * (0.016f * U),
+                     P.head + hs * (sd * 0.04f * U) + hf * (0.07f * U) + hu * (0.017f * U), 0.024f * U, 0.024f * U, Eye, 10);
         }
         // a big droopy moustache down past the corners of the mouth, a tuft under the lip, thick eyebrows
         for (int i = 0; i < 2; ++i)
         {
             const float sd = i == 0 ? -1.0f : 1.0f;
-            const V3 mid = P.head - up() * (0.047f * U) + hf * (0.104f * U);
-            const V3 side = P.head - up() * (0.055f * U) + hf * (0.094f * U) + hs * (sd * 0.032f * U);
-            const V3 tip = P.head - up() * (0.088f * U) + hf * (0.078f * U) + hs * (sd * 0.046f * U);
+            const V3 mid = P.head - hu * (0.047f * U) + hf * (0.104f * U);
+            const V3 side = P.head - hu * (0.055f * U) + hf * (0.094f * U) + hs * (sd * 0.032f * U);
+            const V3 tip = P.head - hu * (0.088f * U) + hf * (0.078f * U) + hs * (sd * 0.046f * U);
             capsule (mid, side, 0.016f * U, 0.015f * U, Hair, 8);
             capsule (side, tip, 0.015f * U, 0.009f * U, Hair, 8);
-            const V3 b0 = P.head + up() * (0.046f * U) + hf * (0.083f * U) + hs * (sd * 0.014f * U);
-            const V3 b1 = P.head + up() * (0.056f * U) + hf * (0.08f * U) + hs * (sd * 0.04f * U);
-            const V3 b2 = P.head + up() * (0.05f * U) + hf * (0.066f * U) + hs * (sd * 0.066f * U);
+            const V3 b0 = P.head + hu * (0.046f * U) + hf * (0.083f * U) + hs * (sd * 0.014f * U);
+            const V3 b1 = P.head + hu * (0.056f * U) + hf * (0.08f * U) + hs * (sd * 0.04f * U);
+            const V3 b2 = P.head + hu * (0.05f * U) + hf * (0.066f * U) + hs * (sd * 0.066f * U);
             capsule (b0, b1, 0.011f * U, 0.012f * U, Hair, 6);
             capsule (b1, b2, 0.012f * U, 0.008f * U, Hair, 6);
         }
-        capsule (P.head - up() * (0.083f * U) + hf * (0.096f * U), P.head - up() * (0.1f * U) + hf * (0.09f * U),
+        capsule (P.head - hu * (0.083f * U + drop) + hf * (0.096f * U), P.head - hu * (0.1f * U + drop) + hf * (0.09f * U),
                  0.011f * U, 0.007f * U, Hair, 6);   // the tuft under the lip
         // hair: a cap over the top and back, a fringe falling forward
-        capsule (P.head + up() * (0.04f * U) - hf * (0.03f * U), P.head + up() * (0.045f * U) - hf * (0.035f * U), 0.1f * U, 0.1f * U, Hair, 14);
+        capsule (P.head + hu * (0.04f * U) - hf * (0.03f * U), P.head + hu * (0.045f * U) - hf * (0.035f * U), 0.1f * U, 0.1f * U, Hair, 14);
         // the locks: tapering strands from the scalp
         for (const auto& lk : locks)
             strand (lk.p, kLockPts, lockRadius (0), lockRadius (kLockPts - 1), Hair, 5);

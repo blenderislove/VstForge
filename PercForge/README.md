@@ -74,7 +74,9 @@ A drummer sits at the kit and plays every hit: MIDI from your track, the Grooves
 clicks. Sticks land on the piece that sounds, the hand that is free takes the toms, the right foot works the kick
 pedal, and the left foot holds the hi-hat closed (lets it open for open hats) or moves over to a second pedal for
 Kick 2. Hide them with the **Drummer** button (top right of the kit); clicks pass through them to the drums. **Play groove** (top left of the kit) starts and stops the groove picked on
-the Grooves page, so you can watch it played. The kit is drawn in flat colours, no light or shading. The picture behind the panels comes from
+the Grooves page, so you can watch it played. **Names** and **Highlights** switch the drum names and the hit flashes / chosen-drum outline on and off.
+The drummer feels the music: a little nod when it's quiet, a full headbang when it's loud and driving, the head spinning
+round through double-kick runs, the mouth open shouting along, and a stick twirl when a hand has a moment free. The kit is drawn in flat colours, no light or shading. The picture behind the panels comes from
 `PercForge/art/` (first picture, built in).
 
 Snare and toms vary per stroke too (a little off centre is a little darker or brighter). Cymbals behave like cymbals: each one is a single plate, so a new stroke rides on the ring that is already there (the
