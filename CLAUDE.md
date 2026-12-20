@@ -51,7 +51,8 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   `setListening`/`heardHits`, Trigger input, host ppq; user setting `genFollow`), per-drum MIDI (`writeMidi(..., true)`,
   `*_per_drum.mid`, toggle `genPerDrum`); output stage: time-keeping cymbals get velocity pulse / jitter / drift from their own `human` Rng, `Settings::live`
   (fills rush via `StepHit::fillPos`, chorus pushes, verse sits back, breathing); loose chorus hats (kHalfOpen), the foot
-  (kPedal) closes an open hat with nothing after it; `Settings::crescendo` (-1..1 over the section); song text has 19 fields (older: live off, no crescendo); `Settings::part` (Part: Intro, Verse, Chorus, Bridge =
+  (kPedal) closes an open hat with nothing after it; `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
+  velocity, hands flam around the kick; tests of written patterns set `live = false`); `Settings::crescendo` (-1..1 over the section); song text has 19 fields (older: live off, no crescendo); `Settings::part` (Part: Intro, Verse, Chorus, Bridge =
   half-time, Breakdown, Outro = last hit, Count-in = sticks) changes how any style plays; GroovesView "Make a whole song" (9-, 12- and
   13-field song texts still read; older ones play without part dynamics); deterministic
   per seed; GM notes), `Presets.h` = Drum page section / Mixer / Humanize presets as

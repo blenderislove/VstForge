@@ -851,7 +851,7 @@ static void testBeatGen()
         p.part = kOutro; p.bars = 4; p.fillEvery = 4;
         const auto o = generate (p);
         bool lastOnOne = true; int inLast = 0;
-        for (const auto& h : o) if (h.beat >= 12.0) { ++inLast; lastOnOne = lastOnOne && std::abs (h.beat - 12.0) < 1e-6; }
+        for (const auto& h : o) if (h.beat >= 12.0) { ++inLast; lastOnOne = lastOnOne && std::abs (h.beat - 12.0) < 0.015; }   // (the hands land around the kick)
         check (inLast >= 3 && lastOnOne, "beat generator: outro ends on one last hit", inLast);
         p.part = kIntro; p.bars = 4;
         int earlySnares = 0, lateSnares = 0;
@@ -924,7 +924,7 @@ static void testBeatGen()
         bool pushOk = false, downbeatEmpty = true;
         for (const auto& h : generate (pu))
         {
-            if (std::abs (h.beat - 15.5) < 1e-9 && (h.note == kCrash || h.note == kCrash2)) pushOk = true;
+            if (std::abs (h.beat - 15.5) < 0.015 && (h.note == kCrash || h.note == kCrash2)) pushOk = true;
             if (std::abs (h.beat - 16.0) < 1e-9 && (h.note == kKick || h.note == kCrash || h.note == kCrash2)) downbeatEmpty = false;
         }
         check (pushOk && downbeatEmpty, "stops: a push lands the crash on the and of 4, not on 1");
@@ -1043,10 +1043,10 @@ static void testBeatGen()
         for (const auto& h : generate (r))
         {
             if (h.note == kRide) rideVels.insert ((int) std::lround (h.vel * 127.0f));
-            if ((h.note == kCrash || h.note == kCrash2) && std::abs (h.beat - 8.0) < 1e-9) afterFill = h.vel;
+            if ((h.note == kCrash || h.note == kCrash2) && std::abs (h.beat - 8.0) < 0.015) afterFill = h.vel;
         }
         Settings c = r; c.crashStart = true; c.fillEvery = 0;
-        for (const auto& h : generate (c)) if ((h.note == kCrash || h.note == kCrash2) && h.beat < 1e-9) plain = h.vel;
+        for (const auto& h : generate (c)) if ((h.note == kCrash || h.note == kCrash2) && h.beat < 0.015) plain = h.vel;
         check (rideVels.size() >= 8, "drummer: no two ride strokes alike", (double) rideVels.size());
         check (afterFill > plain + 0.05f, "drummer: the crash after a fill comes harder", afterFill * 127.0);
         Settings o; o.style = 0; o.bars = 2; o.variation = 0.0f; o.fillEvery = 0; o.crashStart = false; o.seed = 2;
@@ -1067,6 +1067,28 @@ static void testBeatGen()
         check (firstSnare (generate (lv)) < firstSnare (generate (ch)) - 0.005, "drummer: live pushes the chorus a touch");
         check (! songFromText ("0 4 4 1 0.300 0.000 0 1 5 4 4 0 2 0 1 0 0;")[0].live && songFromText (songToText ({ lv }))[0].live,
                "song text keeps live; older songs play without it");
+    }
+    // a drummer's limbs: double kick alternates feet, fast strokes are lower, the hands land around the kick
+    {
+        using namespace beatgen;
+        std::vector<Hit> h;
+        for (int i = 0; i < 16; ++i) h.push_back ({ i * 0.25, kKick, 0.9f });     // 16th double kick
+        for (int i = 0; i < 8; ++i) h.push_back ({ 8.0 + i * 0.125, kSnare, 0.9f });  // a 32nd snare run
+        h.push_back ({ 12.0, kKick, 0.9f }); h.push_back ({ 12.0, kCrash, 0.9f });
+        std::stable_sort (h.begin(), h.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
+        playWithLimbs (h, 16.0, 3);
+        float even = 0, odd = 0, run32 = 0; int nRun = 0; double crashAt = -1, kickAt = -1;
+        int k = 0;
+        for (const auto& x : h)
+        {
+            if (x.note == kKick && x.beat < 4.1) (k++ % 2 == 0 ? even : odd) += x.vel;
+            if (x.note == kSnare && x.beat > 8.1) { run32 += x.vel; ++nRun; }
+            if (x.note == kCrash) crashAt = x.beat;
+            if (x.note == kKick && x.beat > 11.9) kickAt = x.beat;
+        }
+        check (odd < even * 0.95, "limbs: a double-kick run alternates a weaker foot", odd / even);
+        check (run32 / nRun < 0.9f * 0.92f, "limbs: 32nd strokes can't be hit as hard", run32 / nRun);
+        check (std::abs (crashAt - kickAt) > 1e-4 && std::abs (crashAt - kickAt) < 0.012, "limbs: crash and kick land a few ms apart", (crashAt - kickAt) * 1000.0);
     }
     // crescendo / decrescendo over a section
     {
@@ -1122,6 +1144,7 @@ static void testBeatGen()
     check (fills && crashes, "beat generator: fills every 4th bar, crash after them and at the start");
     beatgen::Settings plain;
     plain.variation = 0.0f; plain.fillEvery = 0; plain.crashStart = false; plain.bars = 2;
+    plain.live = false;   // these check the written patterns, not a drummer playing them
     plain.style = 0;
     const auto rock = beatgen::generate (plain);
     check (rock.size() == 2 * (3 + 2 + 8), "beat generator: plain Rock 8ths = 3 kicks, 2 snares, 8 hats a bar", (double) rock.size());

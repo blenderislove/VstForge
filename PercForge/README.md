@@ -228,7 +228,9 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
 - **Played by a person:** hi-hat and ride strokes are never alike (louder on the beats, a little loose in time and
   level, drifting over the bars), the crash after a fill comes harder, chorus hats open on the beats and half-open between,
   and the foot closes an open hat on the next beat. **Live drummer** (on) adds a drummer's habits: fills rush a touch,
-  choruses push ahead, verses sit back, and the playing breathes louder and softer over a song.
+  choruses push ahead, verses sit back, and the playing breathes louder and softer over a song. It also plays with two
+  hands and two feet: fast runs (16th hats, fills, double kick) go hand to hand / foot to foot with the weaker side a touch
+  softer and later, very fast strokes can't be hit as hard, and crashes and hats land a few milliseconds around the kick.
 - **Cymbal touches** come with the variation: a half-open hi-hat on an offbeat, ride bell on the beats; stops grab
   (choke) the crash. These use PercForge's half-open and crash-choke pads (notes 23, 28, 29), so in another drum
   plugin they need mapping.

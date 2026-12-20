@@ -567,6 +567,61 @@ inline int pickFill (Rng& r, int n, int& last)
     return k;
 }
 
+// A drummer has two hands and two feet: what a live drummer does to the notes
+// - fast runs on one part of the kit (16th hats, fills, double kick) go hand to hand / foot to foot: every other stroke
+//   is the weaker one, a touch softer and later
+// - the faster the strokes, the lower the sticks: 32nds and quicker can't be hit as hard as single strokes
+// - hits that "land together" never quite do: the hands land a few ms around the kick
+inline void playWithLimbs (std::vector<Hit>& hits, double totalBeats, uint32_t seed)
+{
+    auto limbGroup = [] (int n)
+    {
+        if (n == kKick) return 0;                                                              // the feet (double kick)
+        if (n == kSnare || n == kTomHi || n == kTomMid || n == kFloor || n == kFloorLow || n == kSide || n == kRim) return 1;
+        if (n == kHat || n == kOpenHat || n == kHalfOpen || n == kRide || n == kBell || n == kCowbell) return 2;
+        return -1;                                                                             // crashes, pedal...
+    };
+    Rng r (seed * 0x9e3779b9u + 77u);
+    std::array<double, 3> last { -1e9, -1e9, -1e9 };
+    std::array<int, 3> run {};
+    std::vector<double> shift (hits.size(), 0.0);
+    for (size_t i = 0; i < hits.size(); ++i)
+    {
+        auto& h = hits[i];
+        const int g = limbGroup (h.note);
+        if (g >= 0)
+        {
+            const double gap = h.beat - last[(size_t) g];
+            if (gap > 1e-3)   // two notes at once on one part (snare + tom) are one stroke for this
+            {
+                run[(size_t) g] = gap <= 0.26 ? run[(size_t) g] + 1 : 0;
+                last[(size_t) g] = h.beat;
+            }
+            if (run[(size_t) g] % 2 == 1)
+            {
+                h.vel *= g == 0 ? 0.9f : 0.92f;      // the weaker hand / foot
+                shift[i] += 0.003;
+            }
+            const double speed = std::min (1.0, (g == 0 ? 0.8 : 0.78) + (g == 0 ? 0.8 : 0.9) * std::max (0.0, gap));
+            h.vel *= (float) speed;
+        }
+        // the hands around the kick: crashes and hats land a little after it, sometimes before
+        if (h.note != kKick && limbGroup (h.note) != 0)
+            for (size_t j = (i > 4 ? i - 4 : 0); j < std::min (hits.size(), i + 5); ++j)
+                if (j != i && hits[j].note == kKick && std::abs (hits[j].beat - h.beat) < 0.015)
+                {
+                    shift[i] += (h.note == kSnare ? 0.0 : 0.002) + 0.005 * (r.uniform() - 0.3);
+                    break;
+                }
+    }
+    for (size_t i = 0; i < hits.size(); ++i)
+    {
+        hits[i].beat = std::clamp (hits[i].beat + shift[i], 0.0, totalBeats - 1e-6);
+        hits[i].vel = std::clamp (hits[i].vel, 1.0f / 127.0f, 1.0f);
+    }
+    std::stable_sort (hits.begin(), hits.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
+}
+
 // a groove's length in quarter notes
 inline double lengthBeats (const Settings& s)
 {
@@ -1134,6 +1189,7 @@ inline std::vector<Hit> generate (const Settings& set)
         }
     }
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
+    if (set.live) playWithLimbs (out, totalBeats, set.seed);
     return out;
 }
 
