@@ -183,7 +183,8 @@ public:
     // view is open the engine records a decimated copy of the input for the analysis.
     bool tunerOn() const { return tunerParam->load() > 0.5f; }
     void setTunerOn (bool on);
-    void setTunerListening (bool on) { engine.tunerListen.store (on); }
+    void setTunerListening (bool on) { tunerWants = on; engine.tunerListen.store (tunerWants || chordWants); }
+    void setChordListening (bool on) { chordWants = on; engine.tunerListen.store (tunerWants || chordWants); }   // the chord name reads the same feed
     bool tunerSamples (std::vector<float>& out, int n) const { out.resize ((size_t) n); return engine.tunerFeed.latest (out.data(), n); }
     double tunerRate() const { return engine.tunerFeed.rate; }
     juce::var getTunerSetting (const juce::Identifier& id, const juce::var& def) const { return apvts.state.getProperty (id, def); }
@@ -210,6 +211,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
 
 private:
+    bool tunerWants = false, chordWants = false;   // message thread
     juce::ValueTree snapshotsTree();     // created on first use (old sessions have none)
     juce::ValueTree snapshotsTree() const { return apvts.state.getChildWithName ("SNAPSHOTS"); }
     void storeSnapshot (int index);

@@ -110,6 +110,10 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
     lock-free). Plain C++, no JUCE, real-time safe. Also `TunerFeed` (decimated input ring for the tuner).
   - `Snapshots.h`: MIDI assignment of the 8 snapshot footswitches (lock-free match for the audio thread). Plain C++.
   - `PolyTuner.h`: strum tuner analysis (all strings at once, or single note) and the tunings list. UI thread only.
+  - `Chords.h`: chord names from the tuner feed (notes by partial salience, then pitch-class sets matched to shapes;
+    UI thread). Shown by the header's `ChordView` (click = on/off, user setting `showChords`) and on the tuner screen;
+    the processor keeps the feed on while either listens (`setTunerListening` / `setChordListening`).
+    `tests/chordnametest.cpp` (strummed Karplus-Strong shapes, >= 90 % over other plucks). `tests/chordtest.cpp` is the Harmonizer's.
   - `BoardLayout.h`: pedalboard geometry for any split tree (rows, cables, drop targets, scrolling). Plain C++.
   - `PedalGraphics.h`: drawing helpers (enclosures, skinned enclosures, knobs, cables, footswitch).
   - `PedalFace.h`: what each pedal shows and where (every control on the pedal: big knobs, minis, toggles, selectors),
@@ -139,7 +143,11 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
     "Kick (duck)" (`makeBuses`, off by default, not in AU/AAX) ducks the output), `PluginEditor.*`
     (plates over the artwork: first picture in `SynthForge/art/`, none = night sky). `HardwareLook.h` is a copy of
     MasterForge's (knobs, LED buttons, LCDs) plus one colour per instrument (`Colours::forModel`): keep them in step.
-  - `tests/`: `enginetest.cpp` (every model), `leveltest.cpp` (every sound at -23 dB), `render.cpp` (`run.sh --render`).
+  - `Progressions.h`: common chord progressions (degrees + qualities), voicings (close, smallest movement), rhythms,
+    `ProgressionPlayer` (audio thread, loops, releases held notes on stop; notes join the incoming MIDI in processBlock).
+    `ChordsPanel.h`: the CHORDS button's panel over the knob plates (preview, drag MIDI with chord-name markers; state
+    props `progIndex/progKey/progRhythm/progLength`). Tempo = host BPM, else 110.
+  - `tests/`: `enginetest.cpp` (every model), `leveltest.cpp` (every sound at -23 dB), `progtest.cpp`, `render.cpp` (`run.sh --render`).
 - `MasterForge/Source`: `MasterParams.h` (parameter table `kSpecs` + enum `P`, presets; plain C++), `MasterEngine.h`
   (EQ, 3-band LR4 dynamics + width, 4x oversampled saturation/air, true-peak look-ahead limiter, BS.1770 loudness,
   spectrum feeds; plain C++, real-time safe, constant latency reported to the host), processor, editor.

@@ -173,6 +173,18 @@ SynthForgeEditor::SynthForgeEditor (SynthForgeProcessor& p)
         b->setColour (juce::TextButton::textColourOffId, Colours::text);
         addAndMakeVisible (b);
     }
+    chordsButton.setClickingTogglesState (true);
+    chordsButton.setColour (juce::TextButton::buttonOnColourId, Colours::shared);
+    chordsButton.setTooltip ("Common chord progressions: hear them on this sound, drag them into your song as MIDI");
+    chordsButton.onClick = [this]
+    {
+        const bool on = chordsButton.getToggleState();
+        if (! on) chordsPanel.stopPlaying();
+        chordsPanel.setVisible (on);
+        if (on) chordsPanel.toFront (false);
+    };
+    addAndMakeVisible (chordsButton);
+    addChildComponent (chordsPanel);
     prevButton.onClick = [this] { step (-1); };
     nextButton.onClick = [this] { step (1); };
 
@@ -406,10 +418,12 @@ void SynthForgeEditor::resized()
     displayPlate = r.removeFromTop (100);
     {
         auto d = displayPlate.reduced (16, 12).withTrimmedTop (kTitleH - 6);
-        auto buttons = d.removeFromRight (84);
+        auto buttons = d.removeFromRight (84 + 104);
         nextButton.setBounds (buttons.removeFromRight (38).withSizeKeepingCentre (38, 30));
         buttons.removeFromRight (8);
         prevButton.setBounds (buttons.removeFromRight (38).withSizeKeepingCentre (38, 30));
+        buttons.removeFromRight (12);
+        chordsButton.setBounds (buttons.removeFromRight (92).withSizeKeepingCentre (92, 30));
         d.removeFromRight (10);
         lcdArea = d;
     }
@@ -445,6 +459,7 @@ void SynthForgeEditor::resized()
             }
         }
     };
+    chordsPanel.setBounds (modelPlate.getUnion (sharedPlate));
     layoutKnobs (modelKnobs, modelPlate, modelPlate.getWidth() >= 540 ? 6 : 3);
     layoutKnobs (sharedKnobs, sharedPlate, 5);
     sharedKnobs[4].slider.setTooltip ("Send your kick track to SynthForge's \"Kick (duck)\" input (REAPER: a send to channels 3/4) "

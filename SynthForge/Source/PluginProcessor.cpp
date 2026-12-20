@@ -162,6 +162,18 @@ void SynthForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 {
     juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
+    if (auto* ph = getPlayHead())
+        if (const auto pos = ph->getPosition())
+            if (const auto b = pos->getBpm())
+                bpm.store (*b);
+    // a progression playing from the CHORDS panel: its notes join the incoming MIDI (and light the keyboard)
+    const int nProg = progPlayer.collect (getSampleRate(), numSamples, progHits.data(), (int) progHits.size());
+    for (int i = 0; i < nProg; ++i)
+    {
+        const auto& h = progHits[(size_t) i];
+        midi.addEvent (h.velocity > 0 ? juce::MidiMessage::noteOn (1, h.note, h.velocity) : juce::MidiMessage::noteOff (1, h.note),
+                       h.offset);
+    }
     keyboardState.processNextMidiBuffer (midi, 0, numSamples, true);   // adds the on-screen keyboard's notes
 
     if (scratch.getNumSamples() < numSamples)

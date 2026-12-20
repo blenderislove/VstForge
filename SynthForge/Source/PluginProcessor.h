@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "SynthEngine.h"
 #include "Packs.h"
+#include "Progressions.h"
 
 // Host parameters (never rename or remove these ids; append new ones at the end):
 //   model           which instrument model plays (choice; saved as its number, models are append-only)
@@ -56,7 +57,36 @@ public:
     juce::String getSamplesText() const;   // what the screen shows: name and how many samples, or loading / a problem
     bool hasSamples() const { return engine.samples.load() != nullptr; }
 
+    // ---- chord progressions (Progressions.h): the CHORDS panel plays one on the current sound, in a loop
+    void playProgression (std::shared_ptr<synth::prog::Sequence> seq)   // message thread
+    {
+        progKeep.push_back (seq);
+        // keep the last few (the audio thread may not have picked up the newest yet) and what it plays now
+        const auto* now = progPlayer.nowPlaying();
+        while (progKeep.size() > 4)
+        {
+            auto it = std::find_if (progKeep.begin(), progKeep.end() - 3, [now] (const auto& q) { return q.get() != now; });
+            if (it == progKeep.end() - 3) break;
+            progKeep.erase (it);
+        }
+        progPlayer.play (seq.get());
+    }
+    void stopProgression() { progPlayer.stop(); }
+    std::shared_ptr<synth::prog::Sequence> playingProgression() const
+    {
+        for (const auto& q : progKeep)
+            if (q.get() == progPlayer.nowPlaying()) return q;
+        return {};
+    }
+    double progressionPosition() const { return progPlayer.position(); }
+    double hostBpm() const { return bpm.load(); }   // 0 until the host tells it
+
 private:
+    synth::prog::ProgressionPlayer progPlayer;
+    std::vector<std::shared_ptr<synth::prog::Sequence>> progKeep;   // message thread
+    std::array<synth::prog::ProgressionPlayer::Hit, 256> progHits {};
+    std::atomic<double> bpm { 0.0 };
+
     std::atomic<int> modelForNames { 0 };   // read by the knob parameters' getName(); declared before apvts on purpose
     std::atomic<bool> edited { false };
 

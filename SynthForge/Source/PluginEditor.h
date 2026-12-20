@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "UiZoom.h"
 #include "HardwareLook.h"
+#include "ChordsPanel.h"
 
 // The sound library: packs > instruments > sounds, as LED push buttons (the lit one is playing).
 // Sits in a scrolling viewport on the LIBRARY plate; transparent so the plate shows through.
@@ -58,6 +59,8 @@ private:
     SoundLibrary library;
     juce::Viewport libraryView;
     juce::TextButton prevButton { "<" }, nextButton { ">" };
+    juce::TextButton chordsButton { "CHORDS" };   // shows the chord progressions over the knob plates
+    ChordsPanel chordsPanel { proc };
     std::array<Knob, synth::kNumKnobs> modelKnobs;
     std::array<Knob, 5> sharedKnobs;   // attack, release, space, volume, duck
     juce::MidiKeyboardComponent keyboard;

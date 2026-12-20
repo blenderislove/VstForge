@@ -7,6 +7,7 @@
 #include "PedalGraphics.h"
 #include "BoardLayout.h"
 #include "PolyTuner.h"
+#include "Chords.h"
 #include "Skins.h"
 #include "PedalFace.h"
 
@@ -118,6 +119,26 @@ private:
 };
 
 // Strum tuner screen (Polytune style), shown over the board while the tuner is on.
+// The chord being played, named in the header ("Am7", "C/G"). Click: on / off (a user setting, like the skin).
+class ChordView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit ChordView (PedalForgeProcessor& p);
+    ~ChordView() override;
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void visibilityChanged() override { update(); }
+private:
+    void timerCallback() override;
+    void update();
+    PedalForgeProcessor& proc;
+    chords::Detector detector;
+    std::vector<float> samples;
+    bool on = true;
+    juce::String shown, candidate;   // shown changes after the same name twice in a row
+    double lastHeard = -100.0;
+};
+
 class TunerView : public juce::Component, private juce::Timer
 {
 public:
@@ -135,6 +156,8 @@ private:
     PedalForgeProcessor& proc;
     tuner::Analyzer analyzer;
     tuner::Reading reading, shown;
+    chords::Detector chordDetector;
+    juce::String chordName;   // the chord of the strum, under the string bars' heading
     std::vector<float> samples;
     int holdTicks = 0;
     juce::ComboBox tuningBox, modeBox;
@@ -194,6 +217,7 @@ private:
     BoardView boardView { *this };
     LibraryPanel library { *this };
     TunerView tunerView { proc };
+    ChordView chordView { proc };
     SnapshotBar snapshotBar { proc };
     std::map<int, std::unique_ptr<PedalTile>> tiles;                   // by slot
     int loopPollTicks = 0;

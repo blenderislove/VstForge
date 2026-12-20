@@ -11,6 +11,7 @@ fail=0
 run() { echo "== $1"; if ! "./bin/$1" "${@:2}"; then echo "!! $1 FAILED"; fail=1; fi; }
 
 $CXX $FLAGS enginetest.cpp -o bin/enginetest && run enginetest
+$CXX $FLAGS progtest.cpp -o bin/progtest && run progtest
 if [[ -f leveltest.cpp ]]; then
     $CXX $FLAGS leveltest.cpp -o bin/leveltest && run leveltest
 fi

@@ -853,6 +853,76 @@ void LibraryPanel::mouseUp (const juce::MouseEvent& e)
     dragging = false;
 }
 
+// =====================================================================  ChordView
+
+ChordView::ChordView (PedalForgeProcessor& p) : proc (p)
+{
+    on = skins::settings()->getBoolValue ("showChords", true);
+    setTooltip ("The chord you play, named (click to switch off or on)");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+ChordView::~ChordView()
+{
+    stopTimer();
+    proc.setChordListening (false);
+}
+
+void ChordView::update()
+{
+    const bool listen = on && isVisible();
+    proc.setChordListening (listen);
+    if (listen) startTimerHz (10); else stopTimer();
+    if (! on) { shown = candidate = {}; }
+    repaint();
+}
+
+void ChordView::mouseUp (const juce::MouseEvent& e)
+{
+    if (! getLocalBounds().contains (e.getPosition())) return;
+    on = ! on;
+    skins::settings()->setValue ("showChords", on);
+    update();
+}
+
+void ChordView::timerCallback()
+{
+    const double rate = proc.tunerRate();
+    const int n = (int) rate;   // the newest second
+    if (! proc.tunerSamples (samples, n)) return;
+    const auto r = detector.analyse (samples.data(), n, rate);
+    const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    if (! r.heard || r.name.empty()) return;   // quiet: the last chord stays, dimmed after a while
+    lastHeard = now;
+    const juce::String name (r.name);
+    // a name shows once it is read twice in a row, so a strum's first scratch doesn't flash a wrong one
+    if (name == candidate && name != shown) shown = name;
+    candidate = name;
+    repaint();
+}
+
+void ChordView::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (juce::Colour (0xff0d0e11));
+    g.fillRoundedRectangle (r, 5.0f);
+    g.setColour (Colours::outline);
+    g.drawRoundedRectangle (r, 5.0f, 1.0f);
+    auto t = getLocalBounds().reduced (6, 3);
+    g.setColour (Colours::dim);
+    g.setFont (font (9.0f, true));
+    g.drawText ("CHORD", t.removeFromTop (11), juce::Justification::centredLeft);
+    if (! on)
+    {
+        g.drawText ("off", t, juce::Justification::centred);
+        return;
+    }
+    const bool fresh = juce::Time::getMillisecondCounterHiRes() * 0.001 - lastHeard < 2.5;
+    g.setColour (fresh ? Colours::accent : Colours::dim);
+    g.setFont (font (19.0f, true));
+    g.drawFittedText (shown.isEmpty() ? juce::String ("-") : shown, t, juce::Justification::centred, 1, 0.6f);
+}
+
 // =====================================================================  TunerView
 
 static const juce::Identifier kTuningId ("tunerTuning"), kCustomId ("tunerCustom"), kModeId ("tunerMode"),
@@ -941,6 +1011,10 @@ void TunerView::timerCallback()
     const double a4 = (double) proc.getTunerSetting (kRefId, 440.0);
     const auto mode = (tuner::Mode) juce::jlimit (0, 2, (int) proc.getTunerSetting (kModeId, 0));
     reading = analyzer.analyse (samples.data(), n, rate, notes.data(), (int) notes.size(), a4, mode);
+    {
+        const auto c = chordDetector.analyse (samples.data(), n, rate, a4);
+        chordName = c.chord ? juce::String (c.name) : juce::String();
+    }
     bool any = reading.noteHeard;
     for (int s = 0; s < reading.numStrings; ++s) any |= reading.strings[s].heard;
     if (any) { shown = reading; holdTicks = 22; }           // keep the last reading ~1.5 s after the strings fade
@@ -1051,6 +1125,12 @@ void TunerView::paint (juce::Graphics& g)
         for (int s = 0; s < shown.numStrings; ++s) any |= shown.strings[s].heard;
         g.drawText (any ? "Strum all strings: each bar shows how far that string is off (green = in tune)"
                         : "Strum all strings, or play one string", big, juce::Justification::centred);
+        if (any && chordName.isNotEmpty())
+        {
+            g.setColour (Colours::text);
+            g.setFont (font (22.0f, true));
+            g.drawText ("Chord: " + chordName, big.withTrimmedTop (big.getHeight() / 2 + 14), juce::Justification::centredTop);
+        }
     }
 
     // one bar per string (lowest string on the left), like a Polytune
@@ -1132,6 +1212,7 @@ PedalForgeEditor::PedalForgeEditor (PedalForgeProcessor& p)
     addAndMakeVisible (viewport);
     addAndMakeVisible (library);
     addChildComponent (tunerView);
+    addAndMakeVisible (chordView);
     addAndMakeVisible (snapshotBar);
 
     // presets
@@ -2058,6 +2139,8 @@ void PedalForgeEditor::resized()
     tunerButton.setBounds (header.removeFromRight (84).withSizeKeepingCentre (84, 34));
     header.removeFromRight (8);
     skinButton.setBounds (header.removeFromRight (64).withSizeKeepingCentre (64, 34));
+    header.removeFromRight (8);
+    chordView.setBounds (header.removeFromRight (96).withSizeKeepingCentre (96, 40));
     header.removeFromRight (16);   // keep the preset arrows off the SKIN button in narrow windows
 
     // presets in the middle
