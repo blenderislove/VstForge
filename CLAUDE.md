@@ -68,7 +68,12 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   syllables count in n-step groups running across bars, and short lines run across bars too (5s over 4); GroovesView draws a
   "Say" lane (toggle `sayButton`, user setting `showKonnakol`), StepEditor a "Say" row; `playWithLimbs` (live only, after the output stage: weaker hand/foot on every other stroke of fast runs, speed caps
   velocity, hands flam around the kick; tests of written patterns set `live = false`); `Settings::crescendo` (-1..1 over the section); song text has 19 fields (older: live off, no crescendo); `Settings::part` (Part: Intro, Verse, Chorus, Bridge =
-  half-time, Breakdown, Outro = last hit, Count-in = sticks) changes how any style plays; GroovesView "Make a whole song" (9-, 12- and
+  half-time, Breakdown, Outro = last hit, Count-in = sticks) changes how any style plays; character (`Settings::loud` -1..1 levels + cross-stick/rimshot backbeats, `ghosts` / `cymbals` < 0 = the style's own else 0..1, `push`
+  -1 laid back..1 pushed over `feel`, `loose` -1 machine..1 loose wobble, `hats` -1 closed..1 washy; defaults = as written, song text 25 fields
+  (older read with defaults), tested in perctest `testCharacter`); GroovesView views (user setting `genView`): Groove map (`GrooveCharacter.h`:
+  `MapPad` x = variation, y = loud, trail of earlier places; `AxisSlider`s swing (around the style's own) / push / loose / hats;
+  `StepChoice` fills + fill size), Drummer (`Radar`: busy, ghosts, fills, swing, cymbals, pushed; dashed = the style; `kDrummers` start
+  shapes), More = the old settings rows (`layoutGenerator`; `inView` decides what shows; the song rows `layoutSongRows` in every view); GroovesView "Make a whole song" (9-, 12- and
   13-field song texts still read; older ones play without part dynamics); deterministic
   per seed; GM notes), `Presets.h` = Drum page section / Mixer / Humanize presets as
   "id=value" strings (applied over the section's reset by `applyValues`) and e-drum `midiMaps()` (incoming note -> pad note,

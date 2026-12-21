@@ -184,6 +184,18 @@ the matching pads. The folder is remembered for next time (it is a PercForge set
 
 ![Grooves page with the beat generator](../docs/screenshots/percforge-grooves.jpg)
 
+Three views (top right of the generator):
+- **Groove map**: drag one dot. Across = simple .. busy, up = soft .. loud (soft backbeats turn cross-stick, loud ones
+  rimshots). Numbered dots mark where you were: click one to go back. Sliders for the rest, each with "as the style is
+  written" in the middle (double-click to go back there): straight .. swung, laid back .. pushed, tight (a machine) ..
+  loose, closed hats .. open and washy. Fills and fill size are a row of choices.
+- **Drummer**: the drummer's character as a shape: busy, ghost notes, fills, swing, cymbals, pushed. Drag a corner out
+  for more of it; the dashed shape is the style as written. Start from a drummer (Session, Jazz, Punk, Funk, Metal,
+  Reggae) and pull it from there.
+- **More**: every setting, as before.
+
+The groove changes while you drag, and you hear it from the next loop.
+
 On the Grooves page press **Beat generator** (next to "My MIDI files"). Pick a **Style** (rock, pop / dance, funk, shuffle /
 jazz, latin / reggae, hip hop, punk, metal: double kick, gallop, thrash, breakdown and the blast beats: traditional,
 hammer, bomb, euro; also Motown, train beat, open-hat chorus, floor-tom eighths, country two-beat, afrobeat, dembow,
