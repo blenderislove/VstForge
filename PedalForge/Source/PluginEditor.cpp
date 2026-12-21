@@ -19,6 +19,12 @@ static juce::Font font (float size, bool bold = false)
     return juce::Font (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
 }
 
+// a note's name without its octave, e.g. F#
+static juce::String pitchName (int midi)
+{
+    return chords::kNoteNames[((midi % 12) + 12) % 12];
+}
+
 static juce::String noteName (int midi)
 {
     return midi < 0 ? juce::String ("-") : juce::MidiMessage::getMidiNoteName (midi, true, true, 4);
@@ -855,11 +861,192 @@ void LibraryPanel::mouseUp (const juce::MouseEvent& e)
 
 // =====================================================================  ChordView
 
+static const juce::Identifier kTuningId ("tunerTuning"), kCustomId ("tunerCustom"), kModeId ("tunerMode"),
+                              kRefId ("tunerRef"), kMuteId ("tunerMute");
+
+// the strings' open notes as set in the tuner (lowest string first): a listed tuning or your own
+static std::vector<int> tunerTuningNotes (const PedalForgeProcessor& proc)
+{
+    const int t = (int) proc.getTunerSetting (kTuningId, 0);
+    std::vector<int> notes;
+    if (t < 0)
+        for (const auto& s : juce::StringArray::fromTokens (proc.getTunerSetting (kCustomId, {}).toString(), ",", ""))
+            if (notes.size() < 8) notes.push_back (juce::jlimit (21, 84, s.getIntValue()));
+    if (notes.empty())
+    {
+        const auto& tu = tuner::kTunings[juce::jlimit (0, tuner::kNumTunings - 1, t)];
+        notes.assign (tu.notes, tu.notes + tu.count);
+    }
+    return notes;
+}
+
+namespace
+{
+// The panel under the CHORD box: the chord, its notes, where they are on the neck (in the tuner's tuning), and the
+// chord options. Reads the box every frame, so it follows what you play.
+class ChordPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit ChordPanel (ChordView& v) : view (&v)
+    {
+        auto setup = [this] (juce::ToggleButton& b, const char* tip)
+        {
+            b.setTooltip (tip);
+            addAndMakeVisible (b);
+        };
+        setup (onButton, "Listen to the guitar and name the chord in the top bar");
+        setup (powerButton, "A root and its fifth with only faint other notes counts as a power chord, and the neck shows "
+                            "power chords on the low strings (where they are usually played)");
+        onButton.setToggleState (v.isOn(), juce::dontSendNotification);
+        powerButton.setToggleState (v.prefersPowerChords(), juce::dontSendNotification);
+        onButton.onClick = [this] { if (view != nullptr) view->setOn (onButton.getToggleState()); };
+        powerButton.onClick = [this] { if (view != nullptr) view->setPowerChords (powerButton.getToggleState()); };
+        setSize (660, 270);
+        startTimerHz (15);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (14, 10).removeFromBottom (24);
+        onButton.setBounds (r.removeFromLeft (150));
+        powerButton.setBounds (r.removeFromLeft (200));
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (view == nullptr) return;
+        auto area = getLocalBounds().reduced (14, 10);
+        area.removeFromBottom (30);
+        const auto tuning = view->tuning();
+        const bool fresh = view->isOn() && view->isFresh();
+
+        // the chord and its notes
+        auto top = area.removeFromTop (44);
+        g.setFont (font (34.0f, true));
+        g.setColour (fresh ? Colours::accent : Colours::dim);
+        const auto name = view->isOn() ? (view->chordName().isEmpty() ? juce::String ("-") : view->chordName()) : juce::String ("off");
+        g.drawText (name, top.removeFromLeft (190), juce::Justification::centredLeft);
+        juce::String notes;
+        for (int n : view->chordNotes()) notes << pitchName (n) << "  ";
+        g.setFont (font (14.0f));
+        g.setColour (Colours::text);
+        g.drawText (notes.trim(), top.removeFromTop (22), juce::Justification::centredLeft);
+        g.setColour (Colours::dim);
+        g.setFont (font (12.0f));
+        g.drawText ("Tuning: " + view->tuningName() + "  (set in the tuner)", top, juce::Justification::centredLeft);
+        area.removeFromTop (8);
+
+        // the neck as you look down at it: lowest string at the bottom, open strings marked left of the nut
+        const auto frets = chords::placeOnNeck (view->chordNotes(), tuning, view->prefersPowerChords());
+        int lo = 99, hi = 0;
+        for (int f : frets) if (f > 0) { lo = std::min (lo, f); hi = std::max (hi, f); }
+        const int first = hi <= 10 ? 0 : std::max (1, lo - 2) - 1;   // frets first+1 .. first+count are shown
+        const int count = 10;
+        const int ns = (int) tuning.size();
+        auto neck = area.withTrimmedLeft (34).withTrimmedBottom (14).toFloat();
+        const float openW = 26.0f;
+        auto board = neck.withTrimmedLeft (openW);
+        const float fw = board.getWidth() / (float) count, sh = neck.getHeight() / (float) std::max (1, ns);
+        auto fretCentre = [&] (int f) { return f == 0 ? neck.getX() + openW * 0.5f : board.getX() + fw * ((float) (f - first) - 0.5f); };
+
+        g.setColour (juce::Colour (0xff2a2016));
+        g.fillRoundedRectangle (board, 3.0f);
+        for (int f = first + 1; f <= first + count; ++f)   // inlays
+            if (f == 3 || f == 5 || f == 7 || f == 9 || f == 15 || f == 17 || f == 12 || f == 24)
+            {
+                g.setColour (juce::Colour (0xff5a4a38));
+                const float x = fretCentre (f);
+                if (f % 12 == 0) { g.fillEllipse (x - 4, board.getY() + sh - 4, 8, 8); g.fillEllipse (x - 4, board.getBottom() - sh - 4, 8, 8); }
+                else g.fillEllipse (x - 4, board.getCentreY() - 4, 8, 8);
+            }
+        for (int k = 0; k <= count; ++k)   // fret wires (the nut when the neck starts at fret 0)
+        {
+            const float x = board.getX() + fw * (float) k;
+            const bool nut = first == 0 && k == 0;
+            g.setColour (nut ? juce::Colour (0xffe8e2d0) : juce::Colour (0xffa0a4aa));
+            g.fillRect (x - (nut ? 2.5f : 1.0f), board.getY(), nut ? 5.0f : 2.0f, board.getHeight());
+            if (k > 0)
+            {
+                g.setColour (Colours::dim);
+                g.setFont (font (10.0f));
+                g.drawText (juce::String (first + k), juce::Rectangle<float> (x - fw, board.getBottom() + 1.0f, fw, 12.0f), juce::Justification::centred);
+            }
+        }
+        const float d = std::min (sh * 0.82f, fw * 0.7f);
+        for (int s = 0; s < ns; ++s)
+        {
+            const float y = neck.getBottom() - sh * ((float) s + 0.5f);
+            const float thick = 0.8f + 1.6f * (float) (ns - 1 - s) / (float) std::max (1, ns - 1);   // low strings thicker
+            g.setColour (juce::Colour (0xffc9c3b3).withAlpha (0.85f));
+            g.fillRect (board.getX(), y - thick * 0.5f, board.getWidth(), thick);
+            g.setColour (Colours::dim);
+            g.setFont (font (11.0f, true));
+            g.drawText (pitchName (tuning[(size_t) s]), juce::Rectangle<float> (neck.getX() - 34.0f, y - 8.0f, 26.0f, 16.0f), juce::Justification::centredRight);
+            const int f = s < (int) frets.size() ? frets[(size_t) s] : -1;
+            if (f < 0)   // not played
+            {
+                g.setColour (Colours::dim.withAlpha (0.7f));
+                g.setFont (font (13.0f, true));
+                g.drawText ("x", juce::Rectangle<float> (fretCentre (0) - 8.0f, y - 8.0f, 16.0f, 16.0f), juce::Justification::centred);
+                continue;
+            }
+            if (f > 0 && (f <= first || f > first + count)) continue;
+            const juce::Rectangle<float> dot (fretCentre (f) - d * 0.5f, y - d * 0.5f, d, d);
+            g.setColour (fresh ? Colours::accent : Colours::dim);
+            if (f == 0)
+            {
+                g.drawEllipse (dot.reduced (3.0f), 2.0f);   // an open string: a ring by the nut
+                continue;
+            }
+            g.fillEllipse (dot);
+            g.setColour (juce::Colours::black);
+            g.setFont (font (juce::jmin (12.0f, d * 0.5f), true));
+            g.drawText (pitchName (tuning[(size_t) s] + f), dot, juce::Justification::centred);
+        }
+    }
+
+private:
+    juce::Component::SafePointer<ChordView> view;
+    juce::ToggleButton onButton { "Show chords" }, powerButton { "Prefer power chords" };
+    void timerCallback() override { repaint(); }
+};
+}
+
 ChordView::ChordView (PedalForgeProcessor& p) : proc (p)
 {
     on = skins::settings()->getBoolValue ("showChords", true);
-    setTooltip ("The chord you play, named (click to switch off or on)");
+    power = skins::settings()->getBoolValue ("chordPower", false);
+    setTooltip ("The chord you play. Click: where it is on the neck, and the chord options");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+std::vector<int> ChordView::tuning() const { return tunerTuningNotes (proc); }
+
+juce::String ChordView::tuningName() const
+{
+    const int t = (int) proc.getTunerSetting (kTuningId, 0);
+    if (t < 0)
+    {
+        juce::String s;
+        for (int n : tuning()) s << noteName (n).dropLastCharacters (1).trim() << " ";
+        return "your own (" + s.trim() + ")";
+    }
+    return tuner::kTunings[juce::jlimit (0, tuner::kNumTunings - 1, t)].name;
+}
+
+void ChordView::setOn (bool v)
+{
+    on = v;
+    skins::settings()->setValue ("showChords", on);
+    update();
+}
+
+void ChordView::setPowerChords (bool v)
+{
+    power = v;
+    skins::settings()->setValue ("chordPower", power);
+    shown = candidate = {};
+    shownNotes.clear();
 }
 
 ChordView::~ChordView()
@@ -880,9 +1067,8 @@ void ChordView::update()
 void ChordView::mouseUp (const juce::MouseEvent& e)
 {
     if (! getLocalBounds().contains (e.getPosition())) return;
-    on = ! on;
-    skins::settings()->setValue ("showChords", on);
-    update();
+    auto* top = getTopLevelComponent();
+    juce::CallOutBox::launchAsynchronously (std::make_unique<ChordPanel> (*this), top->getLocalArea (this, getLocalBounds()), top);
 }
 
 void ChordView::timerCallback()
@@ -890,14 +1076,23 @@ void ChordView::timerCallback()
     const double rate = proc.tunerRate();
     const int n = (int) rate;   // the newest second
     if (! proc.tunerSamples (samples, n)) return;
-    const auto r = detector.analyse (samples.data(), n, rate);
+    // the tuner's tuning sets the range: nothing below the lowest open string, up to about the 22nd fret
+    const auto tun = tuning();
+    chords::Detector::Options opt;
+    opt.lowNote = *std::min_element (tun.begin(), tun.end()) - 1;
+    opt.highNote = *std::max_element (tun.begin(), tun.end()) + 22;
+    opt.powerChords = power;
+    const auto r = detector.analyse (samples.data(), n, rate, (double) proc.getTunerSetting (kRefId, 440.0), opt);
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     if (! r.heard || r.name.empty()) return;   // quiet: the last chord stays, dimmed after a while
     lastHeard = now;
     const juce::String name (r.name);
+    std::vector<int> notes;
+    for (const auto& nt : r.notes) notes.push_back (nt.midi);
     // a name shows once it is read twice in a row, so a strum's first scratch doesn't flash a wrong one
-    if (name == candidate && name != shown) shown = name;
+    if (name == candidate) { shown = name; shownNotes = notes; }
     candidate = name;
+    candidateNotes = notes;
     repaint();
 }
 
@@ -983,8 +1178,8 @@ void PlayerView::heard (const guitar::Heard& h, double t)
     using guitar::Heard;
     auto playNote = [&] (int midi)
     {
-        if (midi < 38 || midi == lastNote) return;
-        const auto f = fingering::forNote (midi, base, noteString);
+        if (midi < tuning.open[0] || midi == lastNote) return;
+        const auto f = fingering::forNote (midi, base, noteString, tuning);
         base = f.base;
         noteString = f.lowestString();
         lastNote = midi;
@@ -1020,7 +1215,7 @@ void PlayerView::heard (const guitar::Heard& h, double t)
             soloMode = false;
             lastChordT = t;
             lastNote = -1;
-            shape = fingering::forChord (h.root, h.pcs, h.midi);
+            shape = fingering::forChord (h.root, h.pcs, h.midi, tuning);
             base = shape.base;
             player.fret (shape, t, false);
             chordName = juce::String (h.name);
@@ -1039,6 +1234,15 @@ void PlayerView::timerCallback()
     {
         rate = proc.tunerRate();
         ear.prepare (rate);
+    }
+    {   // the tuner's tuning (and the chord box's power chord option) can change at any time
+        const auto notes = tunerTuningNotes (proc);
+        tuning = fingering::Tuning::of (notes.data(), (int) notes.size());
+        chords::Detector::Options o;
+        o.lowNote = *std::min_element (notes.begin(), notes.end()) - 1;
+        o.highNote = *std::max_element (notes.begin(), notes.end()) + 22;
+        o.powerChords = skins::settings()->getBoolValue ("chordPower", false);
+        ear.setOptions (o);
     }
     fresh.resize (4096);
     std::vector<guitar::Heard> got;
@@ -1092,38 +1296,62 @@ void PlayerView::render()
     }
     cam.fit (box, (float) w, (float) h, 0.03f);
     perc3d::render (player.mesh(), cam, w, h, 1, pixels, &depth, nullptr, true);
-    // flat colours with an ink line wherever the depth jumps: fingers over fingers still read
-    frame = juce::Image (juce::Image::ARGB, w, h, true);
-    juce::Image::BitmapData bd (frame, juce::Image::BitmapData::writeOnly);
+    // flat colours with an ink line wherever the depth jumps: fingers over fingers still read. This runs on every
+    // frame over up to 1.4 M pixels, so: the image is kept between frames, depth is padded by one pixel (no edge
+    // clamping per neighbour) and the rows are split over a few threads (was ~30 ms a frame on a big window).
+    if (! frame.isValid() || frame.getWidth() != w || frame.getHeight() != h)
+        frame = juce::Image (juce::Image::ARGB, w, h, true);
+    const int pw = w + 2;
+    inkDepth.resize ((size_t) pw * (size_t) (h + 2));
+    auto at = [&] (int x, int y) -> float& { return inkDepth[(size_t) (y + 1) * (size_t) pw + (size_t) (x + 1)]; };
     for (int y = 0; y < h; ++y)
-    {
-        auto* line = bd.getLinePointer (y);
         for (int x = 0; x < w; ++x)
         {
-            const size_t i = (size_t) y * (size_t) w + (size_t) x;
-            const float z = depth[i] > 0.0f ? depth[i] : 1e9f;
-            float jump = 0.0f;
-            for (int dy = -1; dy <= 1; ++dy)
-                for (int dx = -1; dx <= 1; dx += (dy == 0 ? 2 : 1))
-                {
-                    const int xx = juce::jlimit (0, w - 1, x + dx), yy = juce::jlimit (0, h - 1, y + dy);
-                    const float z2v = depth[(size_t) yy * (size_t) w + (size_t) xx];
-                    const float z2 = z2v > 0.0f ? z2v : 1e9f;
-                    if (z < 1e8f || z2 < 1e8f) jump = juce::jmax (jump, std::abs (z - z2) / juce::jmin (z, z2));
-                }
-            const float k = juce::jlimit (0.0f, 1.0f, (jump - 0.012f) / 0.02f) * 0.85f;
-            const auto v = pixels[i];
-            float a = (float) (v >> 24), r = (float) ((v >> 16) & 255), g = (float) ((v >> 8) & 255), b = (float) (v & 255);
-            if (k > 0.0f)
-            {
-                // over the background the line is black with its own alpha; over the figure, darker colour
-                r *= 1.0f - k; g *= 1.0f - k; b *= 1.0f - k;
-                a = juce::jmax (a, 255.0f * k);
-            }
-            if (a > 0.0f)
-                reinterpret_cast<juce::PixelARGB*> (line + x * bd.pixelStride)->setARGB ((juce::uint8) a, (juce::uint8) r, (juce::uint8) g, (juce::uint8) b);
+            const float d = depth[(size_t) y * (size_t) w + (size_t) x];
+            at (x, y) = d > 0.0f ? d : 1e9f;   // background = far away
         }
-    }
+    for (int x = -1; x <= w; ++x) { at (x, -1) = at (juce::jlimit (0, w - 1, x), 0); at (x, h) = at (juce::jlimit (0, w - 1, x), h - 1); }
+    for (int y = 0; y < h; ++y) { at (-1, y) = at (0, y); at (w, y) = at (w - 1, y); }
+    juce::Image::BitmapData bd (frame, juce::Image::BitmapData::writeOnly);
+    auto band = [&] (int y0, int y1)
+    {
+        const std::ptrdiff_t off[8] { -pw - 1, -pw, -pw + 1, -1, 1, pw - 1, pw, pw + 1 };
+        for (int y = y0; y < y1; ++y)
+        {
+            auto* line = bd.getLinePointer (y);
+            const float* row = &inkDepth[(size_t) (y + 1) * (size_t) pw + 1];
+            for (int x = 0; x < w; ++x)
+            {
+                const float* c = row + x;
+                const float z = *c;
+                float jump = 0.0f;   // the biggest relative depth step to a neighbour
+                for (auto o : off)
+                {
+                    const float z2 = c[o];
+                    if (z < 1e8f || z2 < 1e8f)
+                    {
+                        const float d = std::abs (z - z2), m = juce::jmin (z, z2);
+                        if (d > jump * m) jump = d / m;
+                    }
+                }
+                const auto v = pixels[(size_t) y * (size_t) w + (size_t) x];
+                float a = (float) (v >> 24), r = (float) ((v >> 16) & 255), g = (float) ((v >> 8) & 255), b = (float) (v & 255);
+                const float k = juce::jlimit (0.0f, 1.0f, (jump - 0.012f) / 0.02f) * 0.85f;
+                if (k > 0.0f)
+                {
+                    // over the background the line is black with its own alpha; over the figure, darker colour
+                    r *= 1.0f - k; g *= 1.0f - k; b *= 1.0f - k;
+                    a = juce::jmax (a, 255.0f * k);
+                }
+                reinterpret_cast<juce::PixelARGB*> (line + x * bd.pixelStride)->setARGB ((juce::uint8) a, (juce::uint8) r, (juce::uint8) g, (juce::uint8) b);
+            }
+        }
+    };
+    const int threads = juce::jlimit (1, 8, (int) std::thread::hardware_concurrency());
+    std::vector<std::thread> pool;
+    for (int t = 1; t < threads; ++t) pool.emplace_back (band, h * t / threads, h * (t + 1) / threads);
+    band (0, h / threads);
+    for (auto& t : pool) t.join();
 }
 
 void PlayerView::paint (juce::Graphics& g)
@@ -1170,8 +1398,6 @@ void PlayerView::paint (juce::Graphics& g)
 
 // =====================================================================  TunerView
 
-static const juce::Identifier kTuningId ("tunerTuning"), kCustomId ("tunerCustom"), kModeId ("tunerMode"),
-                              kRefId ("tunerRef"), kMuteId ("tunerMute");
 
 TunerView::TunerView (PedalForgeProcessor& p) : proc (p)
 {
@@ -1225,20 +1451,7 @@ void TunerView::refreshTuning()
     muteButton.setToggleState ((bool) proc.getTunerSetting (kMuteId, true), juce::dontSendNotification);
 }
 
-std::vector<int> TunerView::currentNotes() const
-{
-    const int t = (int) proc.getTunerSetting (kTuningId, 0);
-    std::vector<int> notes;
-    if (t < 0)
-        for (const auto& s : juce::StringArray::fromTokens (proc.getTunerSetting (kCustomId, {}).toString(), ",", ""))
-            if (notes.size() < 8) notes.push_back (juce::jlimit (21, 84, s.getIntValue()));
-    if (notes.empty())
-    {
-        const auto& tu = tuner::kTunings[juce::jlimit (0, tuner::kNumTunings - 1, t)];
-        notes.assign (tu.notes, tu.notes + tu.count);
-    }
-    return notes;
-}
+std::vector<int> TunerView::currentNotes() const { return tunerTuningNotes (proc); }
 
 void TunerView::visibilityChanged()
 {

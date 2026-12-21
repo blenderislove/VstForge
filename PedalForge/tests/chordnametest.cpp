@@ -34,10 +34,13 @@ struct Pluck
 };
 
 // frets low E to high E, -1 = not played; the strum goes down over 40 ms; the name is read 'after' s later
-static chords::Result strum (const int (&frets)[6], double level, double after = 1.2, uint32_t seed = 7)
+static const int kStandard[6] { 40, 45, 50, 55, 59, 64 }, kDropD[6] { 38, 45, 50, 55, 59, 64 };
+
+// tuning / options / per-string gains are for the tuning and power-chord checks
+static chords::Result strum (const int (&frets)[6], double level, double after = 1.2, uint32_t seed = 7,
+                             const int* open = kStandard, chords::Detector::Options opt = {}, const float* gains = nullptr)
 {
     const double sr = 48000;
-    const int open[6] { 40, 45, 50, 55, 59, 64 };
     std::vector<Pluck> strings;
     std::vector<int> start;
     for (int s = 0; s < 6; ++s)
@@ -45,6 +48,7 @@ static chords::Result strum (const int (&frets)[6], double level, double after =
         if (frets[s] < 0) continue;
         strings.emplace_back();
         strings.back().pluck (440.0 * std::pow (2.0, (open[s] + frets[s] - 69) / 12.0), sr, seed * 31u + (uint32_t) s);
+        if (gains != nullptr) for (auto& v : strings.back().buf) v *= gains[s];
         start.push_back ((int) (s * 0.008 * sr));
     }
     pedal::TunerFeed feed;
@@ -66,7 +70,7 @@ static chords::Result strum (const int (&frets)[6], double level, double after =
     std::vector<float> x ((size_t) n);
     feed.latest (x.data(), n);
     chords::Detector d;
-    return d.analyse (x.data(), n, feed.rate);
+    return d.analyse (x.data(), n, feed.rate, 440.0, opt);
 }
 
 static void expect (const char* shape, const int (&frets)[6], const char* want, double level = 0.25)
@@ -149,6 +153,74 @@ int main()
         const bool ok = right >= total * 9 / 10;
         std::printf ("%s  other plucks, later: %d of %d named right\n", ok ? "ok  " : "FAIL", right, total);
         fails += ok ? 0 : 1;
+    }
+    // the tuning: Drop D's open low D (below a standard guitar) is read in Drop D
+    {
+        chords::Detector::Options o;
+        o.lowNote = 38 - 1;
+        const int frets[6] { 0, 0, 0, -1, -1, -1 };
+        const auto r = strum (frets, 0.25, 1.2, 7, kDropD, o);
+        const bool ok = r.name == "D5";
+        std::printf ("%s  drop D power chord in Drop D: %s\n", ok ? "ok  " : "FAIL", r.name.c_str());
+        fails += ok ? 0 : 1;
+    }
+    // C tunings: what is heard is drawn on the neck where it was played, even when the detector puts a note an
+    // octave off (the shapes are matched by note name, the bass on the lowest string)
+    {
+        static const int cStd[6] { 36, 41, 46, 51, 55, 60 }, dropC[6] { 36, 43, 48, 53, 57, 62 };
+        struct C { const char* what; const int* tuning; int frets[6]; bool power; const char* name; const char* neck; };
+        const C cases[] { { "Drop C open power chord", dropC, { 0, 0, 0, -1, -1, -1 }, true, "C5", "00xxxx" },
+                          { "Drop C 5th fret power chord", dropC, { 5, 5, 5, -1, -1, -1 }, true, "F5", "555xxx" },
+                          { "C standard power chord", cStd, { 5, 7, 7, -1, -1, -1 }, true, "F5", "577xxx" },
+                          { "C standard open C", cStd, { 0, 2, 2, 1, 0, 0 }, false, "C", "0221xx" } };
+        for (const auto& c : cases)
+        {
+            chords::Detector::Options o;
+            o.lowNote = 35;
+            o.powerChords = c.power;
+            const auto r = strum (c.frets, 0.25, 1.2, 7, c.tuning, o);
+            std::vector<int> notes;
+            for (const auto& n : r.notes) notes.push_back (n.midi);
+            const auto neck = chords::placeOnNeck (notes, std::vector<int> (c.tuning, c.tuning + 6), c.power);
+            std::string got;
+            for (int f : neck) got += f < 0 ? std::string ("x") : std::to_string (f);
+            const bool ok = r.name == c.name && got.rfind (c.neck, 0) == 0;
+            std::printf ("%s  %s: %s on %s\n", ok ? "ok  " : "FAIL", c.what, r.name.c_str(), got.c_str());
+            fails += ok ? 0 : 1;
+        }
+    }
+    // power chords: E5 with the G string brushed faintly (G#) reads E5 with the option, E without
+    {
+        const int frets[6] { 0, 2, 2, 1, -1, -1 };
+        const float gains[6] { 1, 1, 1, 0.5f, 1, 1 };
+        chords::Detector::Options power;
+        power.powerChords = true;
+        const auto off = strum (frets, 0.25, 1.2, 7, kStandard, {}, gains), on = strum (frets, 0.25, 1.2, 7, kStandard, power, gains);
+        const bool ok = on.name == "E5" && off.name == "E";
+        std::printf ("%s  brushed 3rd: %s with \"prefer power chords\" (%s without)\n", ok ? "ok  " : "FAIL", on.name.c_str(), off.name.c_str());
+        fails += ok ? 0 : 1;
+        // a full chord with every string clear stays a full chord
+        const int am[6] { -1, 0, 2, 2, 1, 0 };
+        const auto full = strum (am, 0.25, 1.2, 7, kStandard, power);
+        std::printf ("%s  Am with the option: %s\n", full.name == "Am" ? "ok  " : "FAIL", full.name.c_str());
+        fails += full.name == "Am" ? 0 : 1;
+    }
+    // where the notes are on the neck
+    {
+        const std::vector<int> standard { 40, 45, 50, 55, 59, 64 }, dropD { 38, 45, 50, 55, 59, 64 };
+        auto shape = [] (const std::vector<int>& f) { std::string t; for (int x : f) t += x < 0 ? "x" : std::to_string (x); return t; };
+        struct Case { std::vector<int> notes; const std::vector<int>* tuning; const char* want; bool power = false; };
+        const Case cases[] { { { 48, 52, 55, 60, 64 }, &standard, "x32010" }, { { 43, 47, 50, 55, 59, 67 }, &standard, "320003" },
+                             { { 45, 52, 57 }, &standard, "x022xx" }, { { 45, 52, 57 }, &standard, "577xxx", true },
+                             { { 50, 57, 62 }, &standard, "101212xxx", true }, { { 38, 45, 50 }, &dropD, "000xxx", true },
+                             { { 40, 47, 52, 56, 59, 64 }, &standard, "022100" }, { { 47, 54, 59, 62, 66 }, &standard, "x24432" } };
+        for (const auto& c : cases)
+        {
+            const auto got = shape (chords::placeOnNeck (c.notes, *c.tuning, c.power));
+            const bool ok = got == c.want;
+            std::printf ("%s  on the neck %-8s%s\n", ok ? "ok  " : "FAIL", got.c_str(), ok ? "" : ("  (want " + std::string (c.want) + ")").c_str());
+            fails += ok ? 0 : 1;
+        }
     }
     {
         const int none[6] { -1, -1, -1, -1, -1, -1 };

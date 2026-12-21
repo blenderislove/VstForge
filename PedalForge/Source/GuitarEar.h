@@ -87,7 +87,7 @@ public:
             if (tracker.push (v) && tracker.changed)
             {
                 tracker.changed = false;
-                if (tracker.voiced && tracker.confidence > 0.85f && tracker.note >= 38)   // nothing below a drop-D low string
+                if (tracker.voiced && tracker.confidence > 0.85f && tracker.note > options.lowNote)   // nothing below the lowest string
                 {
                     lastNote = tracker.note;
                     Heard h;
@@ -110,6 +110,10 @@ public:
 
     static float velocity (float ms) { return std::clamp ((10.0f * std::log10 (std::max (1e-9f, ms)) + 50.0f) / 34.0f, 0.1f, 1.0f); }
 
+    // the guitar's range from the tuner's tuning (nothing below the lowest open string) and the power chord option;
+    // the default: nothing below a drop-D low string
+    void setOptions (const chords::Detector::Options& o) { options = o; }
+
 private:
     static constexpr int kRing = 1 << 13;   // ~1 s at 8 kHz
 
@@ -117,7 +121,7 @@ private:
     {
         work.resize ((size_t) len);
         for (int i = 0; i < len; ++i) work[(size_t) i] = ring[(size_t) ((count - len + i) & (kRing - 1))];
-        const auto r = detector.analyse (work.data(), len, rate);
+        const auto r = detector.analyse (work.data(), len, rate, 440.0, options);
         if (! r.heard) return;
         Heard h;
         h.t = t;
@@ -142,6 +146,7 @@ private:
     pedal::Svf hpf;
     pedal::PitchTracker tracker;
     chords::Detector detector;
+    chords::Detector::Options options = [] { chords::Detector::Options o; o.lowNote = 37; return o; }();
     std::vector<float> ring, work;
     long long count = 0, lastOnset = -1000000, pendingA = -1, pendingB = -1;
     float fast = 0, slow = 0, lev = 0, fastK = 0.1f, slowK = 0.01f, levK = 0.01f;

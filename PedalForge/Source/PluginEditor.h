@@ -121,7 +121,8 @@ private:
 };
 
 // Strum tuner screen (Polytune style), shown over the board while the tuner is on.
-// The chord being played, named in the header ("Am7", "C/G"). Click: on / off (a user setting, like the skin).
+// The chord being played, named in the header ("Am7", "C/G"). Click: a panel with the chord on the neck (in the
+// tuner's tuning) and the options (on / off, prefer power chords; user settings, like the skin).
 class ChordView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
@@ -130,14 +131,26 @@ public:
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void visibilityChanged() override { update(); }
+
+    // what the panel (a click on the box) shows and changes
+    juce::String chordName() const { return shown; }
+    const std::vector<int>& chordNotes() const { return shownNotes; }   // MIDI notes, lowest first
+    std::vector<int> tuning() const;
+    juce::String tuningName() const;
+    bool isOn() const { return on; }
+    bool prefersPowerChords() const { return power; }
+    bool isFresh() const { return juce::Time::getMillisecondCounterHiRes() * 0.001 - lastHeard < 2.5; }
+    void setOn (bool v);
+    void setPowerChords (bool v);
 private:
     void timerCallback() override;
     void update();
     PedalForgeProcessor& proc;
     chords::Detector detector;
     std::vector<float> samples;
-    bool on = true;
+    bool on = true, power = false;
     juce::String shown, candidate;   // shown changes after the same name twice in a row
+    std::vector<int> shownNotes, candidateNotes;
     double lastHeard = -100.0;
 };
 
@@ -173,6 +186,8 @@ private:
     std::vector<float> depth;
     std::vector<std::uint32_t> pixels;
     juce::TextButton wideButton { "Player" }, handButton { "Hand" }, closeButton { "Done" };
+    fingering::Tuning tuning;   // the tuner's (shapes are fingered in it)
+    std::vector<float> inkDepth;   // render(): depth padded by a pixel for the ink lines
 };
 
 class TunerView : public juce::Component, private juce::Timer

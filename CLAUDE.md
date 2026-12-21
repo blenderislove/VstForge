@@ -111,7 +111,9 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   - `Snapshots.h`: MIDI assignment of the 8 snapshot footswitches (lock-free match for the audio thread). Plain C++.
   - `PolyTuner.h`: strum tuner analysis (all strings at once, or single note) and the tunings list. UI thread only.
   - `Chords.h`: chord names from the tuner feed (notes by partial salience, then pitch-class sets matched to shapes;
-    UI thread). Shown by the header's `ChordView` (click = on/off, user setting `showChords`) and on the tuner screen;
+    UI thread; `Detector::Options`: note range from the tuner's tuning, `powerChords` drops faint 3rds). Shown by the header's
+    `ChordView` (click = `ChordPanel` call-out: the chord on the neck via `placeOnNeck` in the tuner's tuning, user settings
+    `showChords` / `chordPower`) and on the tuner screen;
     the processor keeps the feed on while either listens (`setTunerListening` / `setChordListening`).
     `tests/chordnametest.cpp` (strummed Karplus-Strong shapes, >= 90 % over other plucks). `tests/chordtest.cpp` is the Harmonizer's.
   - PLAYER screen (`PlayerView` in PluginEditor.*, header button PLAYER, user settings `playerShown` / `playerHand`;
@@ -120,12 +122,13 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
     level, re-armed when it falls back, velocity 15 ms on), single notes (`PitchTracker` on the 8 kHz feed, >= 38),
     chords (Chords.h on the ring 0.2 s and 0.55 s after a stroke; >= 3 notes = Chord, else NotChord = solo mode).
     `Fingering.h`: chord -> shape (E/A movable shapes per `Kind` + open chords, scored by the bass heard), note ->
-    string/fret near the hand (`forNote`). `Guitarist.h` (plain C++, renders with `common/Kit3D.h`): guitar frame
+    string/fret near the hand (`forNote`); both in the tuner's tuning (`fingering::Tuning`, top six strings: shapes
+    found in standard shifted by the high string, then `retune`; drop tunings = one-finger power chords). `Guitarist.h` (plain C++, renders with `common/Kit3D.h`): guitar frame
     (`frameAt`: leans with the body, neck raised for solos/energy), fretting hand solved per shape in guitar-local
     coords (3-bone fingers by grid search, barre, thumb behind the neck), blended 85 ms with a lift; pick strokes;
     the drummer's feel (energy, head spring, spin on fast chugging, mouth) + hair (keep in step with Drummer.h);
     windmill after an accented chord left ringing 0.7 s; `setCloseUp` drops the hair for the Hand camera. Drawn flat
-    with ink lines (depth jumps) in `PlayerView::render`. `tests/guitartest.cpp` (+ `guitartest_player.inc`).
+    with ink lines (depth jumps) in `PlayerView::render` (padded depth, banded threads: it runs every frame). `tests/guitartest.cpp` (+ `guitartest_player.inc`).
   - `BoardLayout.h`: pedalboard geometry for any split tree (rows, cables, drop targets, scrolling). Plain C++.
   - `PedalGraphics.h`: drawing helpers (enclosures, skinned enclosures, knobs, cables, footswitch).
   - `PedalFace.h`: what each pedal shows and where (every control on the pedal: big knobs, minis, toggles, selectors),

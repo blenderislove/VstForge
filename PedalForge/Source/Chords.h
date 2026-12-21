@@ -117,12 +117,86 @@ inline void nameChord (int pcs, int bass, Result& r)
     if (bass != bestRoot) r.name += std::string ("/") + kNoteNames[bass];
 }
 
+// Where the notes are on the neck: each note on its own string (lower notes on lower strings), frets 0..17, the
+// hand as compact as it can be (the span of the fretted notes, then how high up), open strings when they fit.
+// powerPosition: the root on the lowest string it can be on, the rest on the strings right above it (how power
+// chords are played), even if open strings would also fit.
+// tuning: the open strings' MIDI notes, lowest string first. Returns the fret per string (-1 = not played).
+inline std::vector<int> placeOnNeck (std::vector<int> notes, const std::vector<int>& tuning, bool powerPosition = false)
+{
+    const int ns = (int) tuning.size();
+    std::vector<int> best (tuning.size(), -1);
+    std::sort (notes.begin(), notes.end());
+    notes.erase (std::unique (notes.begin(), notes.end()), notes.end());
+    if (ns == 0 || notes.empty()) return best;
+    // Matched by note name, not exact octave: the detector can put a note an octave off (a strong 2nd harmonic),
+    // and the shape should still be the one played. The heard octaves only break ties (offOctave below).
+    const int bass = notes.front();
+    int pcs = 0;
+    for (int n : notes) pcs |= 1 << (n % 12);
+    auto heard = [&] (int midi) { return std::find (notes.begin(), notes.end(), midi) != notes.end(); };
+    const int want = std::min ((int) notes.size(), ns);
+    double bestCost = 1e9;
+    std::vector<int> cur (tuning.size(), -1);
+    // string by string, low to high: muted, or a fret whose note belongs to the chord; the lowest played string
+    // plays the bass
+    auto search = [&] (auto&& self, int s, int first, int lo, int hi, int covered) -> void
+    {
+        if (s == ns)
+        {
+            if (first < 0 || covered != pcs) return;
+            int last = first, gaps = 0, played = 0, sum = 0, offOctave = 0, twice = 0;
+            for (int i = first; i < ns; ++i)
+                if (cur[(size_t) i] >= 0) last = i;
+            for (int i = first; i <= last; ++i)
+            {
+                const int f = cur[(size_t) i];
+                if (f < 0) { ++gaps; continue; }
+                ++played;
+                sum += f;
+                offOctave += heard (tuning[(size_t) i] + f) ? 0 : 1;
+                for (int j = first; j < i; ++j)   // the same note on two strings: rare unless asked
+                    twice += cur[(size_t) j] >= 0 && tuning[(size_t) j] + cur[(size_t) j] == tuning[(size_t) i] + f ? 1 : 0;
+            }
+            const int span = hi < 0 ? 0 : hi - lo;
+            const double fit = std::abs (played - want) * 1.5 + offOctave * 2.0 + twice * 1.5;
+            const double cost = powerPosition ? first * 5.0 + gaps * 3.0 + span * 1.0 + (hi < 0 ? 0 : lo * 0.05) + fit
+                                              : span * 2.0 + sum * 0.15 + gaps * 3.0 + (hi < 0 ? 0 : lo * 0.3) + fit;
+            if (cost < bestCost) { bestCost = cost; best = cur; }
+            return;
+        }
+        self (self, s + 1, first, lo, hi, covered);   // this string not played
+        for (int f = 0; f <= 17; ++f)
+        {
+            const int midi = tuning[(size_t) s] + f;
+            if (first < 0 ? midi % 12 != bass % 12 : ((pcs >> (midi % 12)) & 1) == 0) continue;
+            if (first >= 0 && midi < tuning[(size_t) first] + cur[(size_t) first]) continue;   // nothing under the bass
+            const int nlo = f > 0 ? std::min (lo, f) : lo, nhi = f > 0 ? std::max (hi, f) : hi;
+            if (nhi >= 0 && nhi - nlo > 4) continue;   // a hand reaches about four frets
+            cur[(size_t) s] = f;
+            self (self, s + 1, first < 0 ? s : first, nlo, nhi, covered | 1 << (midi % 12));
+            cur[(size_t) s] = -1;
+        }
+    };
+    search (search, 0, -1, 99, -1, 0);
+    return best;
+}
+
 class Detector
 {
 public:
-    // x: the newest samples of the decimated input (n of them), rate in Hz
-    Result analyse (const float* x, int n, double rate, double a4 = 440.0)
+    struct Options
     {
+        int lowNote = 28, highNote = 88;   // the instrument's range (from the tuning: lowest open string .. ~22nd fret)
+        bool powerChords = false;          // a root and its fifth with only faint other notes is a power chord
+    };
+
+    // x: the newest samples of the decimated input (n of them), rate in Hz
+    Result analyse (const float* x, int n, double rate, double a4 = 440.0) { return analyse (x, n, rate, a4, Options()); }
+    Result analyse (const float* x, int n, double rate, double a4, const Options& opt)
+    {
+        lowNote = std::max (12, opt.lowNote);
+        highNote = std::max (lowNote + 12, opt.highNote);
         Result r;
         if (n < 1024 || rate <= 0) return r;
         const int len = std::min (n, (int) (rate * 0.8));
@@ -156,6 +230,17 @@ public:
             if ((pcs & (1 << (nt.midi % 12))) && nt.strength >= strongest * 0.12f) { bass = nt.midi % 12; break; }
         r.notes = found;
         if (bass < 0) return r;
+        // power chords: with a strong root and fifth, notes much weaker than them are distortion, overtones or a
+        // string brushed by accident, not part of the chord
+        if (opt.powerChords)
+        {
+            const int fifth = (bass + 7) % 12;
+            if ((pcs & (1 << fifth)) && chroma[(size_t) fifth] >= top * 0.25f)
+                for (int pc = 0; pc < 12; ++pc)
+                    if (pc != bass && pc != fifth && chroma[(size_t) pc] < top * 0.45f) pcs &= ~(1 << pc);
+            r.notes.erase (std::remove_if (r.notes.begin(), r.notes.end(), [pcs] (const Note& nt) { return ! (pcs & (1 << (nt.midi % 12))); }),
+                           r.notes.end());
+        }
         nameChord (pcs, bass, r);
         return r;
     }
@@ -168,6 +253,7 @@ private:
     struct Peak { double hz; float amp; };
     std::vector<Peak> peaks;
     std::vector<Note> found;
+    int lowNote = 28, highNote = 88;
 
     void spectrum (const float* src, int len, double rate)
     {
@@ -241,7 +327,7 @@ private:
             float bestSal = 0;
             int bestNote = -1;
             std::array<int, kHarm + 1> bestIdx {};
-            for (int midi = 28; midi <= 88; ++midi)
+            for (int midi = lowNote; midi <= highNote; ++midi)
             {
                 const double f0 = a4 * std::pow (2.0, (midi - 69) / 12.0);
                 std::array<int, kHarm + 1> idx {};

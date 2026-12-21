@@ -1,7 +1,9 @@
 #pragma once
 // Where the fretting hand goes: a chord heard (root + its notes, from Chords.h) becomes a real guitar shape (an
 // open chord, or an E- or A-shape barre at the right fret, whichever matches the bass that was heard), and a single
-// note (a solo) becomes a string and fret near where the hand already is. Standard tuning. Plain C++, no JUCE;
+// note (a solo) becomes a string and fret near where the hand already is. In the tuner's tuning (`Tuning`: shapes
+// are found as in standard tuning shifted to the high string's pitch, then each string re-fretted to sound the
+// same note; drop tunings play power chords with one finger across). Plain C++, no JUCE;
 // tested by tests/guitartest.cpp.
 #include <algorithm>
 #include <cstdlib>
@@ -9,6 +11,21 @@
 namespace fingering
 {
 inline constexpr int kOpen[6] { 40, 45, 50, 55, 59, 64 };   // E2 A2 D3 G3 B3 E4, low string first
+
+// the drawn guitar's six open strings (MIDI, low first)
+struct Tuning
+{
+    int open[6] { 40, 45, 50, 55, 59, 64 };
+    // from any list of open strings (the tuner's): a 7- or 8-string keeps its top six; fewer than six = standard
+    static Tuning of (const int* notes, int count)
+    {
+        Tuning t;
+        if (count >= 6)
+            for (int s = 0; s < 6; ++s) t.open[s] = notes[count - 6 + s];
+        return t;
+    }
+    int shift() const { return open[5] - kOpen[5]; }   // the whole guitar tuned up (+) or down (-)
+};
 
 // per string (0 = low E .. 5 = high e): fret (-1 = not played, 0 = open), finger (1 index .. 4 pinky, 0 = none);
 // barre > 0: the index lies across from string barreFrom up at that fret
@@ -114,8 +131,62 @@ namespace detail
     }
 }
 
+inline Fingering forChord (int root, int pcs, int bassNote = -1);
+
+// re-fret a standard-tuning shape (sounding `shift` semitones away) for tuning t: every string keeps its note;
+// a string that would leave the hand's reach is left out
+inline Fingering retune (const Fingering& in, const Tuning& t)
+{
+    const int shift = t.shift();
+    Fingering f = in;
+    bool changed = false;
+    for (int s = 0; s < 6; ++s)
+    {
+        const int d = kOpen[s] + shift - t.open[s];   // 0 unless this string is tuned off the pattern (drop D: +2)
+        if (d == 0 || in.fret[s] < 0) continue;
+        changed = true;
+        const int fr = in.fret[s] + d;
+        int lo = 99, hi = 0;
+        for (int o = 0; o < 6; ++o)
+            if (o != s && in.fret[o] > 0) { lo = std::min (lo, in.fret[o]); hi = std::max (hi, in.fret[o]); }
+        const bool reach = fr == 0 || hi == 0 || (std::max (hi, fr) - std::min (lo, fr) <= 4);
+        if (fr < 0 || fr > 21 || ! reach) { f.fret[s] = -1; f.finger[s] = 0; continue; }
+        f.fret[s] = fr;
+        f.finger[s] = fr == 0 ? 0 : std::clamp (fr - f.base + 1, 1, 4);
+    }
+    if (changed && f.barre > 0)   // the barre only stays where the index still lies at that fret
+    {
+        int n = 0;
+        for (int s = f.barreFrom; s < 6; ++s) n += f.fret[s] == f.barre ? 1 : 0;
+        if (n < 2) f.barre = 0;
+    }
+    return f;
+}
+
 // a shape for a chord: root (pitch class), its pitch classes, and the lowest note heard (MIDI, -1 = unknown)
-inline Fingering forChord (int root, int pcs, int bassNote = -1)
+inline Fingering forChord (int root, int pcs, int bassNote, const Tuning& t)
+{
+    const int shift = t.shift();
+    // drop tunings (low string 2 below the pattern): power chords are one finger across the three low strings
+    if (t.open[0] - kOpen[0] - shift == -2 && kindOf (pcs, root) == Power
+        && (bassNote < 0 || ((bassNote - t.open[0]) % 12 + 12) % 12 == ((root - t.open[0]) % 12 + 12) % 12))
+    {
+        int r = ((root - t.open[0]) % 12 + 12) % 12;
+        if (bassNote >= t.open[0] && bassNote - t.open[0] <= 17) r = bassNote - t.open[0];
+        Fingering f;
+        for (int s = 0; s < 3; ++s) { f.fret[s] = r; f.finger[s] = r == 0 ? 0 : 1; }
+        if (r > 0) { f.barre = r; f.barreFrom = 0; }
+        f.base = std::max (1, r);
+        return f;
+    }
+    if (shift == 0 && t.open[0] == kOpen[0]) return forChord (root, pcs, bassNote);
+    // the shape that sounds this chord in standard tuning `shift` semitones away
+    const auto std6 = forChord (((root - shift) % 12 + 12) % 12, ((pcs << (12 - ((shift % 12 + 12) % 12))) | (pcs >> ((shift % 12 + 12) % 12))) & 0xfff,
+                                bassNote < 0 ? -1 : bassNote - shift);
+    return retune (std6, t);
+}
+
+inline Fingering forChord (int root, int pcs, int bassNote)
 {
     const Kind kind = kindOf (pcs, root);
     Fingering cands[2 + 16];
@@ -155,14 +226,14 @@ inline Fingering forChord (int root, int pcs, int bassNote = -1)
 
 // a single note: the string and fret nearest the hand (base = the fret under the index finger), or a shift there;
 // `prevString` keeps a run on neighbouring strings
-inline Fingering forNote (int midi, int base, int prevString = 2)
+inline Fingering forNote (int midi, int base, int prevString = 2, const Tuning& t = {})
 {
     Fingering f;
     float best = 1e9f;
     int bs = -1, bf = 0;
     for (int s = 0; s < 6; ++s)
     {
-        const int fr = midi - kOpen[s];
+        const int fr = midi - t.open[s];
         if (fr < 0 || fr > 21) continue;
         float cost = 0.0f;
         if (fr > 0)

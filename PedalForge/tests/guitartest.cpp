@@ -69,6 +69,24 @@ int main()
     check (frets (forChord (7, pcsOf ({ 7, 2 }), 43)) == "3 5 5 x x x", "G5 (bass G2) = power chord at 3", frets (forChord (7, pcsOf ({ 7, 2 }), 43)));
     check (frets (forChord (2, pcsOf ({ 2, 6, 9, 0 }), 50)) == "x x 0 2 1 2", "D7 = open D7", frets (forChord (2, pcsOf ({ 2, 6, 9, 0 }), 50)));
     {
+        // in the tuner's tuning: C standard (all strings 4 down) plays a C you hear as an E shape, drop tunings play
+        // power chords with one finger across the low strings
+        const int cStd[6] { 36, 41, 46, 51, 55, 60 }, dropC[6] { 36, 43, 48, 53, 57, 62 }, dropD[6] { 38, 45, 50, 55, 59, 64 },
+                  sevenB[7] { 35, 40, 45, 50, 55, 59, 64 };
+        const auto C = Tuning::of (cStd, 6), DC = Tuning::of (dropC, 6), DD = Tuning::of (dropD, 6), S7 = Tuning::of (sevenB, 7);
+        auto is = [] (const Fingering& f, const char* want, const char* what) { check (frets (f) == want, what, frets (f)); };
+        is (forChord (0, pcsOf ({ 0, 4, 7 }), 36, C), "0 2 2 1 0 0", "C standard: C (bass C2) = E shape open");
+        is (forChord (9, pcsOf ({ 9, 0, 4 }), 45, C), "x 4 6 6 5 4", "C standard: Am (bass A2) = A-shape barre at 4");
+        is (forChord (0, pcsOf ({ 0, 7 }), 36, C), "0 2 2 x x x", "C standard: C5 (bass C2) = open power chord");
+        is (forChord (0, pcsOf ({ 0, 7 }), 36, DC), "0 0 0 x x x", "Drop C: C5 (bass C2) = open strings");
+        is (forChord (5, pcsOf ({ 5, 0 }), 41, DC), "5 5 5 x x x", "Drop C: F5 (bass F2) = one finger at 5");
+        is (forChord (2, pcsOf ({ 2, 9 }), 38, DD), "0 0 0 x x x", "Drop D: D5 (bass D2) = open strings");
+        is (forChord (2, pcsOf ({ 2, 6, 9 }), 50, DD), "x x 0 2 3 2", "Drop D: D = open D");
+        is (forChord (0, pcsOf ({ 0, 4, 7 }), 48), "x 3 2 0 1 0", "standard unchanged: open C");
+        is (forChord (0, pcsOf ({ 0, 4, 7 }), 48, S7), "x 3 2 0 1 0", "7-string: its top six play like standard");
+        is (forNote (36, 1, 0, C), "0 x x x x x", "C standard: low C = the open low string");
+    }
+    {
         // A minor pentatonic up from the 5th fret: the hand stays in position
         int base = 5, prev = 0, worst = 0;
         std::string line;
