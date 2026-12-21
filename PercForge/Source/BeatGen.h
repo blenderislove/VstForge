@@ -564,6 +564,13 @@ struct Settings
     int feel = 0;           // 0 = the style's own, 1 = on the grid, 2 = laid back, 3 = pushed
     bool live = true;       // a live drummer: rushes fills a touch, pushes choruses, sits back in verses, breathes over a song
     float crescendo = 0.0f; // -1 .. 1: the section gets harder (+: starts softer, ends full) or softer (-: starts full)
+    // the drummer's character (the Grooves page's map and shape); the defaults play the style as written (older songs)
+    float loud = 0.0f;      // -1 soft .. 1 loud: levels; soft backbeats turn cross-stick, loud ones rimshots
+    float ghosts = -1.0f;   // < 0 = the style's own; 0 .. 1 = snare ghost notes (and drags) in any style
+    float cymbals = -1.0f;  // < 0 = the style's own; 0 .. 1 = cymbal touches (ride bell, half-open hats) and extra crashes
+    float push = 0.0f;      // -1 laid back .. 1 pushed (0 = `feel`)
+    float loose = 0.0f;     // -1 machine tight .. 1 loose: how far the hands wander in time and level
+    float hats = 0.0f;      // -1 closed tight .. 1 open and washy
 };
 
 inline const char* crescendoName (float c)
@@ -739,7 +746,9 @@ inline std::vector<Hit> generate (const Settings& set)
     struct StepHit { int step; int note; float vel; double sub; float fillPos = -1.0f; const char* say = nullptr; };   // sub: fraction of a step (rolls); fillPos 0..1 inside a fill
     std::vector<Hit> out;
     // feel: the snare (and a little the cymbals) late = laid back, early = pushed
-    const float feelBeats = set.feel == 1 ? 0.0f : set.feel == 2 ? 0.035f : set.feel == 3 ? -0.02f : styleFeel (st);
+    const float feelBase = set.feel == 1 ? 0.0f : set.feel == 2 ? 0.035f : set.feel == 3 ? -0.02f : styleFeel (st);
+    const float pushAmt = std::clamp (set.push, -1.0f, 1.0f);
+    const float feelBeats = pushAmt > 0.0f ? feelBase + (-0.03f - feelBase) * pushAmt : feelBase + (0.045f - feelBase) * -pushAmt;
     auto feelOf = [feelBeats] (int note)
     {
         if (note == kSnare || note == kSide || note == kRim) return feelBeats;
@@ -838,20 +847,23 @@ inline std::vector<Hit> generate (const Settings& set)
                     if (has (s, kKick) && ! onPulse (s) && rng.chance (var * 0.08f))
                         remove (s, kKick);
             }
-            if (st.ghosts || (var > 0.6f && ! st.metal && ! st.comp))
+            // ghost notes: as the style has them (more with more variation), or as many as the drummer's shape asks
+            const bool ownGhosts = set.ghosts >= 0.0f;
+            const float ghostChance = ownGhosts ? 0.3f * std::min (1.0f, set.ghosts) : var * (st.ghosts ? 0.22f : 0.05f);
+            if (ownGhosts ? set.ghosts > 0.01f : (st.ghosts || (var > 0.6f && ! st.metal && ! st.comp)))
                 for (int s = 1; s < steps; ++s)
-                    if (! has (s, kSnare) && ! has (s - 1, kSnare) && rng.chance (var * (st.ghosts ? 0.22f : 0.05f)))
+                    if (! has (s, kSnare) && ! has (s - 1, kSnare) && rng.chance (ghostChance))
                         h.push_back ({ s, kSnare, (30.0f + 14.0f * rng.uniform()) / 127.0f, 0.0 });
             // drags: two soft grace notes just before a backbeat (a ruff), in styles with ghost notes or played
             // loosely; their own random stream, so the rest of the pattern stays as it was
-            if ((st.ghosts || (var > 0.5f && ! st.metal && ! st.comp)) && steps % 16 == 0)
+            if ((ownGhosts ? set.ghosts > 0.3f : (st.ghosts || (var > 0.5f && ! st.metal && ! st.comp))) && steps % 16 == 0)
             {
                 Rng grace (set.seed * 2654435761u + (uint32_t) roll * 40503u + (uint32_t) set.style * 17u + 5u);
                 std::vector<int> backbeats;
                 for (const auto& x : h)
                     if (x.note == kSnare && x.vel > 0.7f && x.sub == 0.0 && onPulse (x.step) && x.step > 0) backbeats.push_back (x.step);
                 for (int s : backbeats)
-                    if (! has (s - 1, kSnare) && grace.chance (var * (st.ghosts ? 0.14f : 0.05f)))
+                    if (! has (s - 1, kSnare) && grace.chance (ownGhosts ? 0.18f * set.ghosts : var * (st.ghosts ? 0.14f : 0.05f)))
                     {
                         const float v = (26.0f + 10.0f * grace.uniform()) / 127.0f;
                         h.push_back ({ s - 1, kSnare, v, 0.5 });
@@ -885,10 +897,11 @@ inline std::vector<Hit> generate (const Settings& set)
         if (partVar > 0.0f) vary (partVar, rng);
         // cymbal touches (their own dice, so the rest of the groove stays as it was): a half-open hat on one offbeat,
         // ride bell on the beats
-        if (partVar > 0.0f)
+        const float touchAmt = set.cymbals >= 0.0f ? 1.2f * std::min (1.0f, set.cymbals) : partVar;
+        if (touchAmt > 0.0f)
         {
             Rng touch (set.seed * 40503u + (uint32_t) roll * 2246822519u + (uint32_t) set.style * 13u);
-            if (cym == kHat && touch.chance (partVar * 0.4f))
+            if (cym == kHat && touch.chance (touchAmt * 0.4f))
             {
                 std::vector<int> offbeats;
                 for (const auto& x : h) if (x.note == kHat && x.sub == 0.0 && ! onPulse (x.step) && x.step % eighth == 0) offbeats.push_back (x.step);
@@ -899,7 +912,7 @@ inline std::vector<Hit> generate (const Settings& set)
                     h.push_back ({ at, kHalfOpen, 88.0f / 127.0f, 0.0 });
                 }
             }
-            if (cym == kRide && touch.chance (partVar * 0.5f))
+            if (cym == kRide && touch.chance (touchAmt * 0.5f))
                 for (auto& x : h) if (x.note == kRide && x.sub == 0.0 && onPulse (x.step)) { x.note = kBell; x.vel = std::min (1.0f, x.vel + 0.08f); }
         }
         if (part == kChorus && ! st.fixedKick && ! has (steps / 2 + steps / 8, kKick) && ! has (steps / 2 + steps / 8, kSnare))
@@ -1326,13 +1339,27 @@ inline std::vector<Hit> generate (const Settings& set)
         }
 
         hatOpen = std::clamp (hatOpen + (pedalRng.uniform() - 0.5f) * 0.35f, 0.0f, 1.0f);
-        if (set.live && cym == kHat && hatOpen > 0.6f)
+        // the hats setting moves where the foot sits: closed keeps it shut, open lets the hats wash
+        const float hatsAmt = std::clamp (set.hats, -1.0f, 1.0f);
+        const float footOpen = std::clamp (hatOpen + 0.55f * hatsAmt, 0.0f, 1.0f);
+        if ((set.live || hatsAmt > 0.0f) && cym == kHat && footOpen > 0.6f)
         {
             // a looser foot this bar: some offbeat hats sizzle half-open
             for (auto& x : h)
-                if (x.note == kHat && x.sub == 0.0 && ! onPulse (x.step) && pedalRng.chance ((hatOpen - 0.6f) * 1.5f))
+                if (x.note == kHat && x.sub == 0.0 && ! onPulse (x.step)
+                    && pedalRng.chance ((footOpen - 0.6f) * 1.5f * (set.cymbals >= 0.0f ? std::min (1.0f, 1.5f * set.cymbals) : 1.0f)))
                 { x.note = kHalfOpen; x.vel *= 0.8f; }
         }
+        if (hatsAmt > 0.4f && cym == kHat && ! fill && pedalRng.chance (hatsAmt))
+        {
+            // washy: the bar's last offbeat opens up
+            const int at = steps - std::max (1, spq / 2);
+            if (has (at, kHat) || has (at, kHalfOpen)) { remove (at, kHat); remove (at, kHalfOpen); h.push_back ({ at, kOpenHat, 92.0f / 127.0f, 0.0 }); }
+        }
+        if (hatsAmt < -0.3f && (cym == kHat || cym == kOpenHat))
+            for (auto& x : h)   // closed: the foot stays down (fills keep their crashes)
+                if ((x.note == kHalfOpen || x.note == kOpenHat) && x.fillPos < 0.0f && x.step != 0 && pedalRng.chance (-hatsAmt))
+                    x.note = kHat;
         // the hi-hat: loose chorus hats are half-open between the beats; an open hat with nothing after it is closed by
         // the foot on the next beat (the "chick" a drummer plays without thinking)
         if (looseHats)
@@ -1355,8 +1382,14 @@ inline std::vector<Hit> generate (const Settings& set)
             h.insert (h.end(), pedals.begin(), pedals.end());
         }
 
-        // 4. a crash on the first beat (song start, after a fill; every two bars in a chorus)
+        // 4. a crash on the first beat (song start, after a fill; every two bars in a chorus; now and then when the
+        // drummer's shape asks for a lot of cymbals)
         if (part == kChorus && bar % 2 == 0 && ! wasPushed) crashNext = true;
+        if (set.cymbals > 0.7f && bar > 0 && ! wasPushed)
+        {
+            Rng crashRng (set.seed * 69069u + (uint32_t) bar * 1664525u + (uint32_t) set.style * 3u);
+            if (crashRng.chance ((set.cymbals - 0.7f) * 2.0f)) crashNext = true;
+        }
         if (crashNext && stopKind == kNoStops)
         {
             for (int n : { kHat, kOpenHat, kRide, kBell }) remove (0, n);
@@ -1372,7 +1405,12 @@ inline std::vector<Hit> generate (const Settings& set)
         // drifting over the bars. A live drummer also rushes fills a touch, pushes the chorus, sits back in the verse
         // and breathes in intensity over a song (its own dice, so the groove itself stays as rolled)
         Rng human (set.seed * 2246822519u + (uint32_t) bar * 3266489917u + (uint32_t) set.style * 7u);
-        const float drift = 1.0f + 0.04f * std::sin ((float) bar * 0.9f + (float) (set.seed % 7u));
+        // loose: -1 = machine tight (no wobble at all), 0 = as before, 1 = 2.5x the wobble, and the kick and snare too
+        const float looseAmt = std::clamp (set.loose, -1.0f, 1.0f);
+        const float wobble = looseAmt < 0.0f ? 1.0f + looseAmt : 1.0f + 1.5f * looseAmt;
+        const float loudAmt = std::clamp (set.loud, -1.0f, 1.0f);
+        const float loudGain = 1.0f + 0.3f * loudAmt;
+        const float drift = 1.0f + 0.04f * wobble * std::sin ((float) bar * 0.9f + (float) (set.seed % 7u));
         const float breathe = set.live ? 1.0f + 0.035f * std::sin ((float) bar * 6.2831853f / 8.0f + (float) (set.seed % 5u)) : 1.0f;
         // what is said on a step: a konnakol fill's own syllable where it plays, else the count of the beat
         auto sayAt = [&] (int step) -> const char*
@@ -1391,8 +1429,21 @@ inline std::vector<Hit> generate (const Settings& set)
                                   || x.note == kPedal || x.note == kCowbell;
             if (timeKeeping && x.fillPos < 0.0f)
             {
-                accent *= (onPulse (x.step) && x.sub == 0.0 ? 1.04f : 0.92f) * (1.0f + 0.07f * (human.uniform() * 2.0f - 1.0f)) * drift;
-                t += 0.005 * (human.uniform() * 2.0 - 1.0);
+                accent *= (onPulse (x.step) && x.sub == 0.0 ? 1.04f : 0.92f) * (1.0f + 0.07f * wobble * (human.uniform() * 2.0f - 1.0f)) * drift;
+                t += 0.005 * wobble * (human.uniform() * 2.0 - 1.0);
+            }
+            else if (looseAmt > 0.0f && x.fillPos < 0.0f)
+            {
+                accent *= 1.0f + 0.06f * looseAmt * (human.uniform() * 2.0f - 1.0f);
+                t += 0.006 * looseAmt * (human.uniform() * 2.0 - 1.0);
+            }
+            // the backbeat by how hard they play: soft = cross-stick, loud = rimshots (their own dice)
+            bool side = false;
+            if (x.note == kSnare && x.vel >= 0.8f && x.fillPos < 0.0f && onPulse (x.step) && x.sub == 0.0 && loudAmt != 0.0f)
+            {
+                Rng stroke (set.seed * 1103515245u + (uint32_t) bar * 12345u + (uint32_t) x.step * 2654435761u);
+                if (loudAmt > 0.4f && stroke.chance ((loudAmt - 0.4f) * 1.2f)) rim = true;
+                if (loudAmt < -0.4f && stroke.chance ((-loudAmt - 0.4f) * 1.5f)) side = true;
             }
             if (set.live)
             {
@@ -1412,7 +1463,7 @@ inline std::vector<Hit> generate (const Settings& set)
                 const float progress = (float) ((bar * barLen + t) / totalBeats), c = std::clamp (set.crescendo, -1.0f, 1.0f);
                 accent *= c > 0.0f ? 1.0f - 0.6f * c * (1.0f - progress) : 1.0f + 0.6f * c * progress;
             }
-            out.push_back ({ bar * barLen + t, rim ? kRim : x.note, std::clamp (x.vel * partGain * accent, 1.0f / 127.0f, 1.0f),
+            out.push_back ({ bar * barLen + t, side ? kSide : rim ? kRim : x.note, std::clamp (x.vel * partGain * accent * loudGain, 1.0f / 127.0f, 1.0f),
                              x.say != nullptr ? x.say : x.sub == 0.0 ? sayAt (x.step) : nullptr });
         }
     }
@@ -1487,13 +1538,14 @@ inline int songBars (const std::vector<Settings>& sections)
 inline std::string songToText (const std::vector<Settings>& sections)
 {
     std::string t;
-    char buf[160];
+    char buf[240];
     for (const auto& x : sections)
     {
-        std::snprintf (buf, sizeof (buf), "%d %d %d %d %.3f %.3f %d %d %u %d %d %d %d %d %d %d %d %d %.2f;", x.style, x.bars, x.fillEvery, x.fillLength,
+        std::snprintf (buf, sizeof (buf), "%d %d %d %d %.3f %.3f %d %d %u %d %d %d %d %d %d %d %d %d %.2f %.2f %.2f %.2f %.2f %.2f %.2f;", x.style, x.bars, x.fillEvery, x.fillLength,
                        (double) x.variation, (double) x.swing, x.cymbal, x.crashStart ? 1 : 0, (unsigned) x.seed,
                        x.diceEvery, x.varyEvery, x.fillFeel, x.part, x.stops, x.dynamics ? 1 : 0, x.follow ? 1 : 0, x.feel, x.live ? 1 : 0,
-                       (double) x.crescendo);
+                       (double) x.crescendo, (double) x.loud, (double) x.ghosts, (double) x.cymbals, (double) x.push, (double) x.loose,
+                       (double) x.hats);
         t += buf;
     }
     return t;
@@ -1510,9 +1562,10 @@ inline std::vector<Settings> songFromText (const std::string& t)
         int crash = 1, dyn = 0, follow = 0, live = 0;   // older songs play without a live drummer, as they did   // older songs (13 fields) play without the parts' dynamics, as they did
         unsigned seed = 1;
         // older songs have the first 9 fields: their bars each roll their own variation, as they did
-        if (std::sscanf (t.substr (pos, end - pos).c_str(), "%d %d %d %d %f %f %d %d %u %d %d %d %d %d %d %d %d %d %f", &x.style, &x.bars, &x.fillEvery,
+        if (std::sscanf (t.substr (pos, end - pos).c_str(), "%d %d %d %d %f %f %d %d %u %d %d %d %d %d %d %d %d %d %f %f %f %f %f %f %f", &x.style, &x.bars, &x.fillEvery,
                          &x.fillLength, &x.variation, &x.swing, &x.cymbal, &crash, &seed, &x.diceEvery, &x.varyEvery, &x.fillFeel,
-                         &x.part, &x.stops, &dyn, &follow, &x.feel, &live, &x.crescendo) >= 9)
+                         &x.part, &x.stops, &dyn, &follow, &x.feel, &live, &x.crescendo, &x.loud, &x.ghosts, &x.cymbals, &x.push,
+                         &x.loose, &x.hats) >= 9)   // older songs (19 fields) keep the character defaults: played as written
         {
             if (! isUserStyle (x.style)) x.style = std::clamp (x.style, 0, (int) styles().size() - 1);
             x.bars = std::clamp (x.bars, 1, 256);
@@ -1526,6 +1579,12 @@ inline std::vector<Settings> songFromText (const std::string& t)
             x.live = live != 0;
             x.crescendo = std::clamp (x.crescendo, -1.0f, 1.0f);
             x.feel = std::clamp (x.feel, 0, 3);
+            x.loud = std::clamp (x.loud, -1.0f, 1.0f);
+            x.ghosts = std::clamp (x.ghosts, -1.0f, 1.0f);
+            x.cymbals = std::clamp (x.cymbals, -1.0f, 1.0f);
+            x.push = std::clamp (x.push, -1.0f, 1.0f);
+            x.loose = std::clamp (x.loose, -1.0f, 1.0f);
+            x.hats = std::clamp (x.hats, -1.0f, 1.0f);
             out.push_back (x);
         }
         pos = end + 1;

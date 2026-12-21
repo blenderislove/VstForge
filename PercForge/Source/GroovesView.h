@@ -9,6 +9,7 @@
 #include "TriggerView.h"
 #include "StepEditor.h"
 #include "FootTech.h"
+#include "GrooveCharacter.h"
 
 // Reads a MIDI file: every track's note-ons in seconds, the length rounded up to whole bars
 inline std::shared_ptr<perc::GrooveSeq> loadGroove (const juce::File& f)
@@ -296,6 +297,12 @@ public:
         top.removeFromLeft (6);
         revealButton.setBounds (top.removeFromLeft (100).reduced (0, 2));
         top.removeFromLeft (10);
+        if (genMode)
+        {
+            // the generator's views: the groove map, the drummer's shape, or every setting
+            auto tabs = top.removeFromRight (330);
+            for (auto* b : { &mapTab, &drummerTab, &moreTab }) b->setBounds (tabs.removeFromLeft (110).reduced (2, 2));
+        }
         folderRect = top;
         r.removeFromTop (6);
         auto bar = r.removeFromTop (28);
@@ -313,10 +320,10 @@ public:
         filter.setBounds (bar.removeFromRight (260).reduced (0, 2));
         r.removeFromTop (6);
         // the generator's settings need a fixed strip; the notes picture gets the rest
-        rollRect = genMode ? r.withTrimmedTop (kGenHeight + 8) : r.removeFromBottom (juce::jmax (180, r.getHeight() * 2 / 5));
+        rollRect = genMode ? r.withTrimmedTop (genHeight() + 8) : r.removeFromBottom (juce::jmax (180, r.getHeight() * 2 / 5));
         if (! genMode) r.removeFromBottom (6);
         list.setBounds (r);
-        genRect = r.withHeight (kGenHeight);
+        genRect = r.withHeight (genHeight());
         layoutGenerator (genRect.reduced (8));
         stepEditor.setBounds (rollRect);
         sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
@@ -559,6 +566,12 @@ private:
         gen.varyEvery = settings->getIntValue ("genVaryEvery", 4);
         gen.fillFeel = settings->getIntValue ("genFillFeel", 0);
         gen.part = juce::jlimit (0, beatgen::kNumParts - 1, settings->getIntValue ("genPart", 0));
+        gen.loud = (float) settings->getDoubleValue ("genLoud", 0.0);
+        gen.ghosts = (float) settings->getDoubleValue ("genGhosts", -1.0);
+        gen.cymbals = (float) settings->getDoubleValue ("genCymbals", -1.0);
+        gen.push = (float) settings->getDoubleValue ("genPush", 0.0);
+        gen.loose = (float) settings->getDoubleValue ("genLoose", 0.0);
+        gen.hats = (float) settings->getDoubleValue ("genHats", 0.0);
         ownTempo.setToggleState (settings->getBoolValue ("genOwnTempo", false), juce::dontSendNotification);
         tempo.setValue (settings->getDoubleValue ("genTempo", 120.0), juce::dontSendNotification);
         showGenSettings();
@@ -591,6 +604,7 @@ private:
         surpriseButton.onClick = [this] { surprise(); };
 
         for (juce::Component* c : genControls()) addChildComponent (c);
+        setupCharacter();
         addChildComponent (stepEditor);
         editSteps.getProperties().set ("noLed", true);
         editSteps.setTooltip ("Edit the style's pattern step by step, and save it as your own style");
@@ -656,6 +670,7 @@ private:
 
     void layoutGenerator (juce::Rectangle<int> r)
     {
+        if (genView != 2) { layoutCharacter (r); return; }
         genLabels.clear();
         auto cell = [this] (juce::Rectangle<int>& row, int w, const juce::String& label, juce::Component& c)
         {
@@ -699,6 +714,12 @@ private:
         perDrum.setBounds (row35.removeFromRight (205));
         followRect = row35.withTrimmedLeft (8);
         r.removeFromTop (8);
+        layoutSongRows (r);
+    }
+
+    // the song's rows (under every view of the generator)
+    void layoutSongRows (juce::Rectangle<int>& r)
+    {
         auto row4 = r.removeFromTop (26);
         songOn.setBounds (row4.removeFromLeft (120));
         for (auto* b : { &addSection, &removeSection, &moveLeft, &moveRight, &clearSong, &wholeSong })
@@ -734,7 +755,9 @@ private:
 
     void showMode()
     {
-        for (auto* c : genControls()) c->setVisible (genMode);
+        for (auto* c : genControls()) c->setVisible (genMode && inView (c));
+        for (auto* c : charControls()) c->setVisible (genMode && inView (c));
+        for (auto* b : { &mapTab, &drummerTab, &moreTab }) b->setVisible (genMode);
         stepEditor.setVisible (genMode && editing);
         sayButton.setVisible (genMode && ! editing);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &filter, &openButton, &revealButton, &autoPlay })
@@ -775,6 +798,7 @@ private:
         int vi = 0;
         for (int i = 0; i < 4; ++i) if (kVary[i] == gen.varyEvery) vi = i;
         varyBox.setSelectedId (vi + 1, juce::dontSendNotification);
+        showCharacter();
     }
     static constexpr int kDice[5] { 1, 2, 4, 8, 0 };   // "same groove" choices -> diceEvery
     static constexpr int kVary[4] { 0, 2, 4, 8 };      // "variation bar" choices -> varyEvery
@@ -923,6 +947,12 @@ private:
         settings->setValue ("genVaryEvery", gen.varyEvery);
         settings->setValue ("genFillFeel", gen.fillFeel);
         settings->setValue ("genPart", gen.part);
+        settings->setValue ("genLoud", gen.loud);
+        settings->setValue ("genGhosts", gen.ghosts);
+        settings->setValue ("genCymbals", gen.cymbals);
+        settings->setValue ("genPush", gen.push);
+        settings->setValue ("genLoose", gen.loose);
+        settings->setValue ("genHats", gen.hats);
         settings->setValue ("genOwnTempo", ownTempo.getToggleState());
         settings->setValue ("genTempo", tempo.getValue());
         settings->setValue ("genSong", juce::String (beatgen::songToText (song)));
@@ -1724,6 +1754,270 @@ private:
     juce::ToggleButton crashStart { "Crash at the start" };
     juce::Slider variation, swing;
     juce::TextButton newButton { "New variation (dice)" }, surpriseButton { "Surprise me" };
+
+    // ---------------------------------------------------------------- the character views (Groove map, Drummer)
+    int genView = 0;   // 0 = the groove map, 1 = the drummer's shape, 2 = More (every setting)
+    juce::TextButton mapTab { "Groove map" }, drummerTab { "Drummer" }, moreTab { "More" };
+    groovechar::MapPad mapPad;
+    groovechar::AxisSlider swingAxis { "Straight", "Swung", Colours::motion, "Straight eighths .. a shuffle." },
+        pushAxis { "Laid back", "Pushed", Colours::character, "The backbeat behind the beat (laid back) or on top of it (pushed)." },
+        looseAxis { "Tight", "Loose", Colours::accent2, "A machine (every hit exactly on time) .. a loose player (hands wander in time and level)." },
+        hatsAxis { "Closed hats", "Open, washy", Colours::body, "The hi-hat foot: clamped shut .. loose, hats sizzling and opening." };
+    static constexpr int kFillsSteps[5] { 0, 8, 4, 2, 1 };   // fills choices -> fillEvery
+    static constexpr int kFillSizes[5] { 4, 3, 0, 1, 2 };    // fill size choices -> fillLength
+    groovechar::StepChoice fillsStep { "Fills", { "never", "8 bars", "4 bars", "2 bars", "every bar" }, "How often a fill comes" },
+        fillSizeStep { "Fill size", { "one hit", "pickup", "1 beat", "2 beats", "bar" }, "How long each fill is" };
+    groovechar::Radar radar;
+    juce::OwnedArray<juce::TextButton> drummerButtons;
+    double lastLiveRegen = 0.0;
+    bool mapDragging = false;
+    groovechar::MapPad::Mark dragFrom {};
+    static constexpr int kCharHeight = 390;
+    int genHeight() const { return genView == 2 ? kGenHeight : kCharHeight; }
+
+    std::vector<juce::Component*> charControls()
+    {
+        std::vector<juce::Component*> v { &mapPad, &swingAxis, &pushAxis, &looseAxis, &hatsAxis, &fillsStep, &fillSizeStep, &radar };
+        for (auto* b : drummerButtons) v.push_back (b);
+        return v;
+    }
+    bool inView (juce::Component* c)
+    {
+        for (juce::Component* k : { (juce::Component*) &styleBox, (juce::Component*) &partBox, (juce::Component*) &barsBox, (juce::Component*) &ownTempo,
+                                    (juce::Component*) &tempo, (juce::Component*) &newButton, (juce::Component*) &surpriseButton,
+                                    (juce::Component*) &eachLoop, (juce::Component*) &editSteps, (juce::Component*) &songOn, (juce::Component*) &addSection,
+                                    (juce::Component*) &removeSection, (juce::Component*) &moveLeft, (juce::Component*) &moveRight,
+                                    (juce::Component*) &clearSong, (juce::Component*) &wholeSong, (juce::Component*) &dynamicsButton,
+                                    (juce::Component*) &liveButton })
+            if (c == k) return true;   // in every view
+        const bool mapOnly = c == &mapPad || c == &swingAxis || c == &pushAxis || c == &looseAxis || c == &hatsAxis;
+        const bool both = c == &fillsStep || c == &fillSizeStep;
+        bool drummerOnly = c == &radar;
+        for (auto* b : drummerButtons) drummerOnly = drummerOnly || b == c;
+        if (genView == 0) return mapOnly || both;
+        if (genView == 1) return drummerOnly || both;
+        return ! (mapOnly || both || drummerOnly);
+    }
+
+    // swing as a two-way axis around the style's own: left = straighter, right = more swung
+    static float axisFromSwing (float sw, float own)
+    {
+        if (sw < 0.0f) return 0.0f;
+        if (sw > own + 1e-3f) return own < 0.999f ? (sw - own) / (1.0f - own) : 0.0f;
+        if (sw < own - 1e-3f) return own > 1e-3f ? -(own - sw) / own : 0.0f;
+        return 0.0f;
+    }
+    static float swingFromAxis (float v, float own) { return v == 0.0f ? own : v > 0.0f ? own + v * (1.0f - own) : own * (1.0f + v); }
+
+    struct DrummerShape { const char* name; const char* tip; float variation, ghosts; int fills; float swing, cymbals, push, loose, loud, hats; };
+    // starting shapes (swing < 0 = the style's own); the style stays as chosen
+    static constexpr DrummerShape kDrummers[6] {
+        { "Session (tidy)", "Plays it as written, clean and steady",          0.2f, 0.1f, 2, -1.0f, 0.3f, 0.0f, -0.4f, 0.0f, -0.3f },
+        { "Jazz (loose)", "Swung, ghosts and ride, behind the beat, loose", 0.55f, 0.5f, 2, 0.65f, 0.7f, -0.3f, 0.7f, -0.3f, 0.0f },
+        { "Punk (busy)", "Straight, loud, on top of the beat, washy hats",  0.75f, 0.1f, 3, 0.0f, 0.6f, 0.7f, 0.3f, 0.8f, 0.6f },
+        { "Funk (ghosts)", "Lots of ghost notes, a little swing, tight",    0.45f, 0.9f, 2, 0.2f, 0.35f, -0.2f, -0.2f, 0.0f, 0.2f },
+        { "Metal (tight)", "Machine tight, loud, no ghosts, fills often",   0.3f, 0.0f, 3, 0.0f, 0.6f, 0.3f, -1.0f, 0.9f, -0.5f },
+        { "Reggae (back)", "Way behind the beat, relaxed, few fills",       0.3f, 0.3f, 1, 0.3f, 0.3f, -1.0f, 0.2f, -0.2f, 0.0f },
+    };
+
+    void setupCharacter()
+    {
+        genView = juce::jlimit (0, 2, settings->getIntValue ("genView", 0));
+        mapTab.setTooltip ("Drag one dot: simple .. busy, soft .. loud; sliders for the rest");
+        drummerTab.setTooltip ("The drummer's character as a shape you pull into place");
+        moreTab.setTooltip ("Every setting of the beat generator");
+        for (auto* b : { &mapTab, &drummerTab, &moreTab })
+        {
+            b->setRadioGroupId (78);
+            b->setClickingTogglesState (true);
+            b->setColour (juce::TextButton::buttonOnColourId, Colours::accent2.withAlpha (0.45f));
+            addChildComponent (b);
+        }
+        (genView == 0 ? mapTab : genView == 1 ? drummerTab : moreTab).setToggleState (true, juce::dontSendNotification);
+        auto pick = [this] (int v)
+        {
+            genView = v;
+            settings->setValue ("genView", v);
+            settings->saveIfNeeded();
+            showGenSettings();
+            resized();
+            repaint();
+        };
+        mapTab.onClick = [this, pick] { if (mapTab.getToggleState()) pick (0); };
+        drummerTab.onClick = [this, pick] { if (drummerTab.getToggleState()) pick (1); };
+        moreTab.onClick = [this, pick] { if (moreTab.getToggleState()) pick (2); };
+        for (const auto& d : kDrummers)
+        {
+            auto* b = drummerButtons.add (new juce::TextButton (d.name));
+            b->setTooltip (d.tip);
+            b->onClick = [this, &d]
+            {
+                gen.variation = d.variation;
+                gen.ghosts = d.ghosts;
+                gen.fillEvery = kFillsSteps[d.fills];
+                gen.swing = d.swing < 0.0f ? beatgen::styleOf (gen.style).swing : d.swing;
+                gen.cymbals = d.cymbals;
+                gen.push = d.push;
+                gen.loose = d.loose;
+                gen.loud = d.loud;
+                gen.hats = d.hats;
+                characterChanged (true);
+            };
+        }
+        for (auto* c : charControls()) addChildComponent (c);
+        mapPad.onMove = [this] (bool done)
+        {
+            if (! mapDragging) { mapDragging = true; dragFrom = { gen.variation, gen.loud, gen.seed }; }
+            gen.variation = mapPad.x;
+            gen.loud = mapPad.y;
+            if (done)
+            {
+                mapDragging = false;
+                // where it was becomes a dot to go back to
+                if (std::abs (dragFrom.x - gen.variation) + std::abs (dragFrom.y - gen.loud) > 0.04f)
+                {
+                    mapPad.trail.push_back (dragFrom);
+                    if (mapPad.trail.size() > 6) mapPad.trail.erase (mapPad.trail.begin());
+                }
+            }
+            characterChanged (done);
+        };
+        mapPad.onPickMark = [this] (int i)
+        {
+            const auto m = mapPad.trail[(size_t) i];
+            mapPad.trail[(size_t) i] = { gen.variation, gen.loud, gen.seed };   // swap: where you were is a dot now
+            gen.variation = m.x;
+            gen.loud = m.y;
+            gen.seed = m.seed;
+            characterChanged (true);
+        };
+        swingAxis.onChange = [this] (bool done) { gen.swing = swingFromAxis (swingAxis.value, beatgen::styleOf (gen.style).swing); characterChanged (done); };
+        pushAxis.onChange = [this] (bool done) { gen.push = pushAxis.value; characterChanged (done); };
+        looseAxis.onChange = [this] (bool done) { gen.loose = looseAxis.value; characterChanged (done); };
+        hatsAxis.onChange = [this] (bool done) { gen.hats = hatsAxis.value; characterChanged (done); };
+        fillsStep.onChange = [this] { gen.fillEvery = kFillsSteps[fillsStep.selected]; characterChanged (true); };
+        fillSizeStep.onChange = [this] { gen.fillLength = kFillSizes[fillSizeStep.selected]; characterChanged (true); };
+        radar.names = { "Busy", "Ghost notes", "Fills", "Swing", "Cymbals", "Pushed" };
+        radar.onChange = [this] (int axis, bool done)
+        {
+            const float v = radar.values[(size_t) axis];
+            switch (axis)
+            {
+                case 0: gen.variation = v; break;
+                case 1: gen.ghosts = v; break;
+                case 2: gen.fillEvery = kFillsSteps[juce::jlimit (0, 4, juce::roundToInt (v * 4.0f))]; break;
+                case 3: gen.swing = v; break;
+                case 4: gen.cymbals = v; break;
+                default: gen.push = 2.0f * v - 1.0f; break;
+            }
+            characterChanged (done);
+        };
+    }
+
+    // a character control moved: the other views follow, and the groove is rolled again (while dragging, a few
+    // times a second; playing picks it up at the next loop)
+    void characterChanged (bool done)
+    {
+        showGenSettings();
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (done || now - lastLiveRegen > 150.0)
+        {
+            lastLiveRegen = now;
+            regenerate (false);
+        }
+    }
+
+    void showCharacter()
+    {
+        const auto& st = beatgen::styleOf (gen.style);
+        mapPad.x = gen.variation;
+        mapPad.y = gen.loud;
+        swingAxis.value = axisFromSwing (gen.swing, st.swing);
+        pushAxis.value = gen.push;
+        looseAxis.value = gen.loose;
+        hatsAxis.value = gen.hats;
+        int fs = 0, fz = 0;
+        for (int i = 0; i < 5; ++i)
+        {
+            if (std::abs (kFillsSteps[i] - gen.fillEvery) < std::abs (kFillsSteps[fs] - gen.fillEvery)) fs = i;
+            if (kFillSizes[i] == gen.fillLength) fz = i;
+        }
+        fillsStep.selected = fs;
+        fillSizeStep.selected = fz;
+        const float styleGhosts = st.ghosts ? 0.35f : 0.05f;
+        radar.values = { gen.variation, gen.ghosts < 0.0f ? styleGhosts : gen.ghosts, (float) fs / 4.0f, gen.swing < 0.0f ? st.swing : gen.swing,
+                         gen.cymbals < 0.0f ? 0.35f : gen.cymbals, (gen.push + 1.0f) * 0.5f };
+        radar.style = { 0.3f, styleGhosts, 0.5f, st.swing, 0.35f, 0.5f };
+        auto pct = [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; };
+        static const char* fillWords[5] { "never", "every 8 bars", "every 4 bars", "every 2 bars", "every bar" };
+        radar.valueText = { pct (radar.values[0]), gen.ghosts < 0.0f ? juce::String ("the style's own") : pct (gen.ghosts), juce::String (fillWords[fs]),
+                            pct (radar.values[3]), gen.cymbals < 0.0f ? juce::String ("the style's own") : pct (gen.cymbals),
+                            gen.push < -0.05f ? "laid back" : gen.push > 0.05f ? "pushed" : "as written" };
+        for (auto* c : charControls()) c->repaint();
+    }
+
+    void layoutCharacter (juce::Rectangle<int> r)
+    {
+        genLabels.clear();
+        {
+            // style, part, length, tempo: in every view
+            auto row = r.removeFromTop (44);
+            auto cell = [this, &row] (int w, const juce::String& label, juce::Component& c)
+            {
+                auto a = row.removeFromLeft (w);
+                row.removeFromLeft (10);
+                genLabels.push_back ({ a.removeFromTop (14), label });
+                c.setBounds (a.removeFromTop (28));
+            };
+            const int flex = juce::jmax (120, row.getWidth() - (112 + 90 + 90 + 110 + 50));
+            cell (flex, "STYLE", styleBox);
+            cell (112, "PART", partBox);
+            cell (90, "LENGTH", barsBox);
+            cell (90, "TEMPO", ownTempo);
+            cell (110, " ", tempo);
+        }
+        r.removeFromTop (8);
+        auto body = r.removeFromTop (juce::jmax (120, r.getHeight() - 26 - 6 - 34 - 8));
+        r.removeFromTop (8);
+        auto actions = body.removeFromBottom (28);
+        newButton.setBounds (actions.removeFromLeft (150).reduced (0, 1));
+        actions.removeFromLeft (8);
+        surpriseButton.setBounds (actions.removeFromLeft (120).reduced (0, 1));
+        actions.removeFromLeft (12);
+        eachLoop.setBounds (actions.removeFromLeft (220).reduced (0, 1));
+        actions.removeFromLeft (12);
+        editSteps.setBounds (actions.removeFromLeft (110).reduced (0, 1));
+        body.removeFromBottom (8);
+        if (genView == 0)
+        {
+            mapPad.setBounds (body.removeFromLeft (juce::jmin (360, body.getWidth() * 2 / 5)));
+            body.removeFromLeft (14);
+            const int rowH = juce::jlimit (18, 26, (body.getHeight() - 5 * 4) / 6);
+            for (juce::Component* c : { (juce::Component*) &swingAxis, (juce::Component*) &pushAxis, (juce::Component*) &looseAxis,
+                                        (juce::Component*) &hatsAxis, (juce::Component*) &fillsStep, (juce::Component*) &fillSizeStep })
+            {
+                c->setBounds (body.removeFromTop (rowH));
+                body.removeFromTop (c == &hatsAxis ? 8 : 4);
+            }
+        }
+        else
+        {
+            radar.setBounds (body.removeFromLeft (juce::jmin (420, body.getWidth() / 2)));
+            body.removeFromLeft (14);
+            for (int row = 0; row < 2; ++row)
+            {
+                auto line = body.removeFromTop (28);
+                const int w = line.getWidth() / 3;
+                for (int i = 0; i < 3; ++i) drummerButtons[row * 3 + i]->setBounds (line.removeFromLeft (w).reduced (3, 1));
+                body.removeFromTop (6);
+            }
+            body.removeFromTop (6);
+            fillsStep.setBounds (body.removeFromTop (24));
+            body.removeFromTop (6);
+            fillSizeStep.setBounds (body.removeFromTop (24));
+        }
+        layoutSongRows (r);
+    }
     beatgen::Settings gen;
     juce::File genFile;
     double genBpm = 120.0, genHostBpm = 0.0;

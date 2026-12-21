@@ -1457,6 +1457,108 @@ static void testHatPedal()
 
 // foot techniques from the kicks' timing: gallop pair = heel-toe slide, very fast double kick = swivel on each foot,
 // soft spaced kicks = heel down, the rest heel up
+// the drummer's character (the Grooves page's map and shape): each axis does what it says, the defaults change nothing
+static void testCharacter()
+{
+    using namespace beatgen;
+    auto base = []
+    {
+        Settings s; s.style = 0; s.bars = 16; s.variation = 0.3f; s.fillEvery = 0; s.crashStart = false; s.live = true; s.seed = 7;
+        return s;
+    };
+    auto count = [] (const Settings& s, std::initializer_list<int> notes, float maxVel = 2.0f)
+    {
+        int n = 0;
+        for (const auto& h : generate (s))
+            for (int k : notes) n += h.note == k && h.vel <= maxVel;
+        return n;
+    };
+    auto meanVel = [] (const Settings& s)
+    {
+        double v = 0; int n = 0;
+        for (const auto& h : generate (s)) { v += h.vel; ++n; }
+        return n > 0 ? v / n : 0.0;
+    };
+    // defaults: the same hits as written (the character's fields at their defaults)
+    {
+        Settings a = base(), b = base();
+        b.loud = 0.0f; b.ghosts = -1.0f; b.cymbals = -1.0f; b.push = 0.0f; b.loose = 0.0f; b.hats = 0.0f;
+        const auto ha = generate (a), hb = generate (b);
+        bool same = ha.size() == hb.size();
+        for (size_t i = 0; same && i < ha.size(); ++i) same = ha[i].note == hb[i].note && ha[i].beat == hb[i].beat && ha[i].vel == hb[i].vel;
+        check (same, "character: the defaults play the style as written");
+    }
+    // ghost notes: none, or lots, in a rock style
+    {
+        Settings s = base();
+        s.ghosts = 0.0f;
+        const int none = count (s, { kSnare }, 50.0f / 127.0f);
+        s.ghosts = 1.0f;
+        const int lots = count (s, { kSnare }, 50.0f / 127.0f);
+        check (none == 0 && lots > 40, "character: ghost notes none or lots", lots);
+    }
+    // soft .. loud: levels, cross-stick when soft, rimshots when loud
+    {
+        Settings s = base();
+        s.loud = -1.0f; const double soft = meanVel (s); const int sides = count (s, { kSide });
+        s.loud = 0.0f;  const double mid = meanVel (s);
+        s.loud = 1.0f;  const double loud = meanVel (s); const int rims = count (s, { kRim });
+        check (soft < mid * 0.8 && loud > mid * 1.1 && sides > 8 && rims > 8, "character: soft .. loud (levels, cross-stick, rimshots)", loud / soft);
+    }
+    // laid back .. pushed: the backbeat later or earlier
+    {
+        auto snareOffset = [&] (float push)
+        {
+            Settings s = base(); s.variation = 0.0f; s.live = false; s.push = push;
+            double off = 0; int n = 0;
+            for (const auto& h : generate (s))
+                if (h.note == kSnare) { off += h.beat - std::round (h.beat); ++n; }
+            return off / std::max (1, n);
+        };
+        const double back = snareOffset (-1.0f), on = snareOffset (0.0f), front = snareOffset (1.0f);
+        check (back > on + 0.02 && front < on - 0.01, "character: laid back .. pushed moves the backbeat", (back - front) * 1000.0);
+    }
+    // tight .. loose: the hats' wobble in time
+    {
+        auto wobble = [&] (float loose)
+        {
+            Settings s = base(); s.variation = 0.0f; s.live = false; s.swing = 0.0f; s.loose = loose;
+            double dev = 0; int n = 0;
+            for (const auto& h : generate (s))
+                if (h.note == kHat) { const double e = h.beat * 4.0 - std::round (h.beat * 4.0); dev += e * e; ++n; }
+            return std::sqrt (dev / std::max (1, n));
+        };
+        const double tight = wobble (-1.0f), as = wobble (0.0f), loose = wobble (1.0f);
+        check (tight < 1e-6 && loose > as * 2.0, "character: machine tight .. loose", loose / std::max (1e-9, as));
+    }
+    // hats: closed .. washy
+    {
+        Settings s = base(); s.variation = 0.6f;
+        s.hats = -1.0f; const int closed = count (s, { kHalfOpen, kOpenHat });
+        s.hats = 0.0f;  const int as = count (s, { kHalfOpen, kOpenHat });
+        s.hats = 1.0f;  const int washy = count (s, { kHalfOpen, kOpenHat });
+        check (closed < as && washy > as + 8, "character: hats closed .. washy", washy);
+    }
+    // cymbals: touches and extra crashes
+    {
+        Settings s = base(); s.style = 0; s.cymbal = 0;
+        s.cymbals = 0.0f; const int few = count (s, { kHalfOpen, kBell, kCrash, kCrash2 });
+        s.cymbals = 1.0f; const int lots = count (s, { kHalfOpen, kBell, kCrash, kCrash2 });
+        check (lots > few + 6, "character: more cymbals", lots - few);
+    }
+    // song text keeps them; an older song (19 fields) gets the defaults
+    {
+        Settings s = base();
+        s.loud = 0.5f; s.ghosts = 0.25f; s.cymbals = 0.75f; s.push = -0.5f; s.loose = 1.0f; s.hats = -0.25f;
+        const auto b = songFromText (songToText ({ s }))[0];
+        const auto old = songFromText ("0 4 4 1 0.300 0.000 0 1 5 4 4 0 2 0 1 0 0 1 0.00;")[0];
+        check (std::abs (b.loud - 0.5f) < 1e-3f && std::abs (b.ghosts - 0.25f) < 1e-3f && std::abs (b.cymbals - 0.75f) < 1e-3f
+               && std::abs (b.push + 0.5f) < 1e-3f && std::abs (b.loose - 1.0f) < 1e-3f && std::abs (b.hats + 0.25f) < 1e-3f
+               && old.loud == 0.0f && old.ghosts < 0.0f && old.cymbals < 0.0f && old.push == 0.0f && old.loose == 0.0f && old.hats == 0.0f,
+               "character: song text keeps it; older songs play as written");
+    }
+}
+
 static void testFootTech()
 {
     std::vector<FootStroke> k;
@@ -1475,6 +1577,7 @@ static void testFootTech()
 int main()
 {
     testFootTech();
+    testCharacter();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();
