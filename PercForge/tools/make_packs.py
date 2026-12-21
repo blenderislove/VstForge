@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds PercForge's downloadable drum packs from free sample libraries (sfzinstruments on GitHub).
+"""Builds PercForge's downloadable drum packs from free sample libraries (sfzinstruments on GitHub; VCSL by sgossner).
 
   python3 make_packs.py SRC_DIR OUT_DIR [pack ...]      (needs git, ffmpeg, numpy)
 
@@ -407,7 +407,46 @@ def gogodze():
             "credits": "Gogodze Phu Vol II by Karoryfer Samples (karoryfer.com), CC0. A small kit with seven mics, from lo-fi rooms to close.",
             "pieces": pieces}
 
-LIBS = {"bigrusty": big_rusty, "virtuosity": virtuosity, "unruly": unruly, "smdrums": smdrums, "frankensnare": frankensnare, "swirly": swirly, "gogodze": gogodze}
+def vcsl():
+    """Percussion from the Versilian Community Sample Library (VCSL, CC0): cowbells and tambourines with proper levels
+    and several takes each (the drum libraries have few of them, and Virtuosity's tambourine is very quiet)."""
+    repo = os.path.join(SRC, "VCSL")
+    base = "Idiophones/Struck Idiophones"
+    checkout(repo, [f"/{base}/Cowbells/", f"/{base}/Tambourine 1/", f"/{base}/Tambourine 2/", f"/{base}/Tambourine 3 - Legacy/",
+                    f"/{base}/Tambourine 4 - Legacy/", f"/{base}/Tambourine 5 - Legacy/"])
+    def take(folder, pattern):
+        """{(velocity layer, take): parts} from the files in folder whose names match pattern (groups: layer?, take?)"""
+        hits = {}
+        for f in sorted(files_under(repo, f"{base}/{folder}")):
+            m = re.match(pattern, os.path.basename(f))
+            if not m: continue
+            vl = int(m.group("v")) if "v" in m.groupdict() and m.group("v") else 1
+            rr = int(m.group("r")) if "r" in m.groupdict() and m.group("r") else 1
+            while (vl, rr) in hits: rr += 10   # two strokes with the same numbers: both kept
+            hits[(vl, rr)] = [(f, 1.0, "c", "close")]
+        return hits
+    pieces = []
+    def add(pid, name, kind, hits):
+        if hits: pieces.append({"id": pid, "name": name, "kind": kind, "zones": {"main": layered(hits)}})
+    cb1 = take("Cowbells", r"Cowbell1_Hit_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$")
+    for (v, r), parts in take("Cowbells", r"Cowbell1_Normal_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$").items(): cb1[(v, r + 1)] = parts
+    add("cowbell1", "cowbell, open", "cowbell", cb1)
+    add("cowbell2", "cowbell 2, higher", "cowbell", take("Cowbells", r"Cowbell2_Normal_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$"))
+    muted = take("Cowbells", r"Cowbell1_Muted_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$")
+    for (v, r), parts in take("Cowbells", r"Cowbell2_Muted_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$").items(): muted[(v, r + 1)] = parts
+    add("cowbellmuted", "cowbell, muted", "cowbell", muted)
+    add("tamb1", "tambourine, hit", "tambourine", take("Tambourine 1", r"Tamb1_Hit_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$"))
+    add("tamb2", "tambourine 2, hit", "tambourine", take("Tambourine 2", r"Tamb2_Hit_v(?P<v>\d+)_rr(?P<r>\d+)_Mid\.wav$"))
+    add("tamb3", "tambourine, bright (8 takes)", "tambourine", take("Tambourine 5 - Legacy", r"tamb3_rr(?P<r>\d+)\.wav$"))
+    add("tamb4", "tambourine, dark", "tambourine", take("Tambourine 4 - Legacy", r"tamb2_rr(?P<r>\d+)\.wav$"))
+    updown = take("Tambourine 3 - Legacy", r"tambourine_down_rr(?P<r>\d+)\.wav$")
+    for (v, r), parts in take("Tambourine 3 - Legacy", r"tambourine_up_rr(?P<r>\d+)\.wav$").items(): updown[(v, r + 2)] = parts
+    add("tambupdown", "tambourine, down and up strokes", "tambourine", updown)
+    return {"id": "vcsl", "name": "VCSL percussion (cowbells, tambourines)", "licence": "CC0 1.0",
+            "credits": "Versilian Community Sample Library (VCSL) by Versilian Studios and contributors. CC0.",
+            "pieces": pieces}
+
+LIBS = {"bigrusty": big_rusty, "virtuosity": virtuosity, "unruly": unruly, "smdrums": smdrums, "frankensnare": frankensnare, "swirly": swirly, "gogodze": gogodze, "vcsl": vcsl}
 
 # ------------------------------------------------------------------ build
 def finish_window(x, max_s):
@@ -430,7 +469,7 @@ def cut(x, start, n, fade):
 
 for pack_id, fn in LIBS.items():
     if ONLY and pack_id not in ONLY: continue
-    if FULL and pack_id == "smdrums": continue   # only premixed stereo exists for SM Drums
+    if FULL and pack_id in ("smdrums", "vcsl"): continue   # only premixed stereo exists for SM Drums; VCSL has one mic
     pack = fn()
     if FULL:
         pack["id"] = pack_id + "-full"

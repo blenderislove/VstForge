@@ -2,6 +2,7 @@
 // piece it plays and the kick pedal down; the pose must stay finite and quick to build and draw.
 // Optional: drummertest --frames <dir> [yaw pitch] writes 30 fps PPM frames of the kit with the drummer playing.
 #include "Drummer.h"
+#include "KitMotion.h"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -276,7 +277,7 @@ int main (int argc, char** argv)
     const double fps = 30.0, end = ev.back().t + 1.5;
     size_t next = 0;
     int bad = 0, nframes = 0;
-    float worst = 0.0f;
+    float worst = 0.0f, legWorst = 0.0f, hairWorst = 0.0f;
     double buildMs = 0, drawMs = 0;
     for (int f = 0; f / fps < end; ++f)
     {
@@ -366,12 +367,86 @@ int main (int argc, char** argv)
             }
         }
         (void) moved;
+        legWorst = std::max (legWorst, dr.legOverlap());
+        hairWorst = std::max (hairWorst, dr.hairInBody());
     }
+    std::printf ("  legs into the drums at most %.1f cm, hair inside the body at most %.1f cm\n", legWorst * 100, hairWorst * 100);
+    if (legWorst > 0.01f) { std::printf ("  the legs go through the snare / toms\n"); ++bad; }
+    if (hairWorst > 0.01f) { std::printf ("  the hair goes through the body\n"); ++bad; }
     const int nf = (int) (end * fps);
     std::printf ("  %zu hits, worst stick miss %.1f cm; %zu triangles; pose+mesh %.2f ms, drawn %.1f ms a frame\n",
                  ev.size(), worst * 100, dr.mesh().tris.size(), buildMs / nf, drawMs);
     // settles: nothing to redraw a few seconds after the last hit
     if (dr.update (end + 5.0)) { std::printf ("  still moving after the hits stopped\n"); ++bad; }
+
+    // motion: the hit parts move like a cartoon (KitMotion.h) and come back to rest
+    {
+        KitMotion km;
+        std::vector<KitMotion::PartSpec> parts;
+        for (const auto& p : kPieces) parts.push_back ({ kit.findObject (p.name), (int) p.kind });
+        km.setup (kit, parts, dr.seatPoint());
+        if (km.still.tris.size() + km.layer.tris.size() != kit.tris.size()) { std::printf ("  motion: triangles lost in the split\n"); ++bad; }
+        const int crash = kit.findObject ("Crash1"), snare = kit.findObject ("Snare");
+        // the crash's vertex nearest the drummer, before and a little after the hit
+        const auto& co = kit.objs[(size_t) crash];
+        const V3 seat = dr.seatPoint();
+        int nearV = -1; float nearD = 1e9f;
+        for (size_t i = 0; i < km.layer.pos.size(); ++i)
+        {
+            const V3 p = km.layer.pos[i];
+            if (p.x < co.lo.x || p.x > co.hi.x || p.y < co.lo.y || p.y > co.hi.y || p.z < co.lo.z || p.z > co.hi.z) continue;
+            const float d = len (V3 { p.x - seat.x, 0, p.z - seat.z });
+            if (d < nearD) { nearD = d; nearV = (int) i; }
+        }
+        const float y0 = km.layer.pos[(size_t) nearV].y;
+        const float snareH0 = kit.objs[(size_t) snare].hi.y - kit.objs[(size_t) snare].lo.y;
+        double t = 0;
+        km.update (t);
+        km.strike (crash, 1.0f, 7);
+        km.strike (snare, 1.0f, 3);
+        float tiltMax = 0, squashMax = 0, nearDrop = 0, snareMin = 1e9f;
+        const auto t0 = std::chrono::steady_clock::now();
+        int steps = 0;
+        for (; t < 0.6; t += 1.0 / 60.0, ++steps)
+        {
+            km.update (t);
+            tiltMax = std::max (tiltMax, km.maxTilt());
+            squashMax = std::max (squashMax, km.maxSquash());
+            if (t < 0.2) nearDrop = std::max (nearDrop, y0 - km.layer.pos[(size_t) nearV].y);
+            float lo = 1e9f, hi = -1e9f;
+            for (const auto& tr : km.layer.tris)
+                if (tr.obj == snare)
+                    for (int k = 0; k < 3; ++k) { lo = std::min (lo, km.layer.pos[(size_t) tr.v[k]].y); hi = std::max (hi, km.layer.pos[(size_t) tr.v[k]].y); }
+            snareMin = std::min (snareMin, hi - lo);
+            if (! finite (km.layer)) { std::printf ("  motion: not finite\n"); ++bad; break; }
+        }
+        const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count() / steps;
+        const float deg = tiltMax * 57.3f;
+        std::printf ("  motion: crash tips %.0f deg (near edge down %.1f cm), snare squashes to %.0f %%; %.3f ms a frame\n",
+                     deg, nearDrop / U * 100, 100 * snareMin / snareH0, ms);
+        if (deg < 8 || deg > 25) { std::printf ("  motion: the crash should rock 8..25 degrees\n"); ++bad; }
+        if (nearDrop <= 0.005f * U) { std::printf ("  motion: the crash's near edge should go down first\n"); ++bad; }
+        if (squashMax < 0.05f || squashMax > 0.2f || snareMin > 0.96f * snareH0) { std::printf ("  motion: the snare should squash 5..20 %%\n"); ++bad; }
+        // a second hit while it still swings: no jump
+        km.update (0.61);
+        const auto before = km.layer.pos;
+        km.strike (crash, 1.0f, 9);
+        km.update (0.61 + 1.0 / 60.0);
+        float jump = 0;
+        for (size_t i = 0; i < before.size(); ++i) jump = std::max (jump, len (km.layer.pos[i] - before[i]));
+        if (jump > 0.06f * U) { std::printf ("  motion: a second hit jumps %.1f cm\n", jump / U * 100); ++bad; }
+        for (t = 0.7; t < 8.0 && km.update (t); t += 1.0 / 60.0) {}
+        if (km.update (8.0)) { std::printf ("  motion: still moving 7 s after the hits\n"); ++bad; }
+        else
+        {
+            KitMotion rest;
+            rest.setup (kit, parts, dr.seatPoint());
+            float off = 0;
+            for (size_t i = 0; i < rest.layer.pos.size(); ++i) off = std::max (off, len (rest.layer.pos[i] - km.layer.pos[i]));
+            if (off > 1e-4f * U) { std::printf ("  motion: not back at rest (%.2f cm)\n", off / U * 100); ++bad; }
+            std::printf ("  motion: at rest after %.1f s\n", t);
+        }
+    }
     std::printf ("drummer: %s\n", bad == 0 ? "ALL OK" : "FAILED");
     return bad == 0 ? 0 : 1;
 }

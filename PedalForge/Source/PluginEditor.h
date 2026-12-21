@@ -164,11 +164,16 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void visibilityChanged() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
     std::function<void()> onClose;
 private:
     void timerCallback() override;
     void heard (const guitar::Heard& h, double now);
     void render();
+    juce::Rectangle<int> viewArea() const;   // the 3D view; the pressed-strings strip is under it
     static double now() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
     PedalForgeProcessor& proc;
     perc3d::Guitarist player;
@@ -183,11 +188,16 @@ private:
     int base = 5, noteString = 2, lastNote = -1;
     double lastChordT = -100.0, lastStrokeT = -100.0;
     juce::String chordName;
-    std::vector<float> depth;
     std::vector<std::uint32_t> pixels;
     juce::TextButton wideButton { "Player" }, handButton { "Hand" }, closeButton { "Done" };
     fingering::Tuning tuning;   // the tuner's (shapes are fingered in it)
-    std::vector<float> inkDepth;   // render(): depth padded by a pixel for the ink lines
+    fingering::Fingering pressed;   // what the strip under the view shows
+    double pressedT = -100.0;
+    perc3d::FpsMeter fps;   // frames drawn, shown in the view's corner
+    bool preferPower = false;
+    float viewYaw = 0.0f, viewPitch = 0.0f, viewZoom = 1.0f;   // the mouse's turn / zoom / move on top of each view
+    juce::Point<float> viewPan, dragLast;
+    bool dragPan = false;
 };
 
 class TunerView : public juce::Component, private juce::Timer

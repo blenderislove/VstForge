@@ -9,7 +9,8 @@ Free audio plugins for **Windows, macOS and Linux** (VST3, AU, LV2 and standalon
 The pedals a NAM capture or an IR can't do: 18 pedals (modulation, delay, reverb, wah, harmonizer, bass, slicer,
 step filter, arpeggiator, ...) in any order,
 parallel paths, 8 snapshot footswitches, a strum tuner and an FX Loop that hosts your amp plugin (e.g. TONE3000).
-No latency of its own. [More](PedalForge/README.md)
+No latency of its own. It names the chord you play (in your tuning, power chords too), and the PLAYER screen has a
+guitarist who plays along with you: your strums, your chord shapes, your solos. [More](PedalForge/README.md)
 
 ![PedalForge](docs/screenshots/pedalforge.jpg)
 
@@ -18,6 +19,10 @@ No latency of its own. [More](PedalForge/README.md)
 <img src="docs/screenshots/pedalforge-harmonizer.jpg" width="32%" alt="PedalForge Harmonizer, playing chords">
 <img src="docs/screenshots/pedalforge-tuner.jpg" width="32%" alt="PedalForge strum tuner">
 </p>
+
+PLAYER: a guitarist plays what you play, the chord and where it sits on the neck underneath:
+
+![PedalForge PLAYER screen](docs/screenshots/pedalforge-player.jpg)
 
 ## VoxChain: vocal channel strip
 
@@ -34,13 +39,18 @@ EQ, 3-band dynamics and width, saturation, true-peak limiter, loudness meters. [
 
 ## SynthForge: everyday instruments
 
-Piano, organ, strings, choir, bass and pads, generated live (more packs coming). [More](SynthForge/README.md)
+Piano, organ, strings, choir, bass and pads, generated live (more packs coming). The piano rings like real strings
+and the choir sings vowels. [More](SynthForge/README.md)
 
 ![SynthForge](docs/screenshots/synthforge.jpg)
 
+CHORDS: about 240 chord progressions in 20 styles, smooth voicings, played in time or dragged to a track as MIDI:
+
+![SynthForge chord progressions](docs/screenshots/synthforge-chords.jpg)
+
 ## PercForge: drums
 
-Drums drawn as a real 3D kit with a drummer who plays along (32 pads with rimshots, chokes and more cymbals): generated kits, your own samples and
+Drums drawn as a real 3D kit with a drummer who plays along (the cymbals swing, the drums bounce) (32 pads with rimshots, chokes and more cymbals): generated kits, your own samples and
 multi-hit recordings, a Drum page with attack / hold / decay, punch, EQ and compressor (with a picture of what they
 do), a 6-bus mixer, and a Grooves page for your MIDI files. [More](PercForge/README.md)
 
@@ -50,7 +60,8 @@ Build kit: start from a ready kit or swap any piece from the free recorded packs
 
 ![PercForge Build kit page](docs/screenshots/percforge-kits.jpg)
 
-Grooves: the beat generator making a whole song (count-in, intro, verses, choruses, bridge, outro) to drag into your DAW:
+Grooves: the beat generator making a whole song (count-in, intro, verses, choruses, bridge, outro) to drag into your DAW;
+the Groove map sets how it plays (simple..busy, soft..loud, swing, push, loose, hats):
 
 ![PercForge Grooves page](docs/screenshots/percforge-grooves.jpg)
 

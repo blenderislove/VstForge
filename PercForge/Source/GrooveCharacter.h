@@ -5,6 +5,7 @@
 // They only draw and report; GroovesView maps them onto beatgen::Settings.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "HardwareLook.h"
+#include <algorithm>
 #include <array>
 #include <functional>
 
@@ -22,7 +23,25 @@ public:
     std::function<void (bool done)> onMove;
     std::function<void (int)> onPickMark;
 
-    MapPad() { setTooltip ("Drag the dot: across = simple .. busy, up = soft .. loud. The numbered dots are where you were: click one to go back to it."); }
+    MapPad() { setTooltip ("Drag the big dot: across = simple .. busy, up = soft .. loud. The small numbered dots are where it was before "
+                           "(1 = the oldest): click one to go back to it."); }
+
+    // what a place on the map plays like, in words
+    static juce::String describe (float px, float py)
+    {
+        const char* busy = px < 0.25f ? "simple" : px < 0.5f ? "steady" : px < 0.75f ? "busy" : "very busy";
+        const char* loud = py < -0.5f ? "soft" : py < 0.0f ? "gentle" : py < 0.5f ? "strong" : "loud";
+        return juce::String (busy) + ", " + loud;
+    }
+    // a new place to go back to; one close to an older one replaces it (no pile of dots in one spot)
+    void remember (Mark m)
+    {
+        trail.erase (std::remove_if (trail.begin(), trail.end(), [&] (const Mark& o) { return std::abs (o.x - m.x) + std::abs (o.y - m.y) * 0.5f < 0.06f; }),
+                     trail.end());
+        trail.push_back (m);
+        if (trail.size() > 6) trail.erase (trail.begin());
+        repaint();
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -59,32 +78,61 @@ public:
         g.drawText ("ballad, brushes", hint.removeFromBottom (12.0f), juce::Justification::left);
         hint = r.reduced (10.0f).withTrimmedBottom (16.0f);
         g.drawText ("ghost-note funk", hint.removeFromBottom (12.0f), juce::Justification::right);
-        // the trail
-        juce::Point<float> prev;
+        if (hoverMark >= (int) trail.size()) hoverMark = -1;
+        // where it was before: small numbered dots to click back to (the one under the mouse says so)
         for (size_t i = 0; i < trail.size(); ++i)
         {
-            const auto p = toScreen (trail[i].x, trail[i].y);
-            if (i > 0) { g.setColour (Colours::accent2.withAlpha (0.3f)); g.drawLine ({ prev, p }, 1.5f); }
-            g.setColour (Colours::accent2.withAlpha (0.55f));
-            g.drawEllipse (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f, 1.5f);
-            g.setFont (font (9.0f));
-            g.drawText (juce::String ((int) i + 1), juce::Rectangle<float> (p.x - 7.0f, p.y - 7.0f, 14.0f, 14.0f), juce::Justification::centred);
-            prev = p;
+            const auto q = toScreen (trail[i].x, trail[i].y);
+            const bool hot = (int) i == hoverMark;
+            g.setColour (Colours::lcd);
+            g.fillEllipse (q.x - 8.0f, q.y - 8.0f, 16.0f, 16.0f);
+            g.setColour (Colours::accent2.withAlpha (hot ? 1.0f : 0.6f));
+            g.drawEllipse (q.x - 8.0f, q.y - 8.0f, 16.0f, 16.0f, hot ? 2.0f : 1.2f);
+            g.setFont (font (10.0f, hot));
+            g.drawText (juce::String ((int) i + 1), juce::Rectangle<float> (q.x - 8.0f, q.y - 8.0f, 16.0f, 16.0f), juce::Justification::centred);
         }
         const auto p = toScreen (x, y);
-        if (! trail.empty()) { g.setColour (Colours::accent2.withAlpha (0.3f)); g.drawLine ({ prev, p }, 1.5f); }
         g.setColour (Colours::accent2.withAlpha (0.18f));
         g.fillEllipse (p.x - 24.0f, p.y - 24.0f, 48.0f, 48.0f);
         g.setColour (Colours::accent2);
         g.fillEllipse (p.x - 10.0f, p.y - 10.0f, 20.0f, 20.0f);
         g.setColour (Colours::lcd);
         g.fillEllipse (p.x - 3.5f, p.y - 3.5f, 7.0f, 7.0f);
+        // what the big dot plays like, beside it (on the side with room)
+        {
+            const auto words = hoverMark >= 0 ? "back to " + juce::String (hoverMark + 1) + ": " + describe (trail[(size_t) hoverMark].x, trail[(size_t) hoverMark].y)
+                                              : describe (x, y);
+            const auto at = hoverMark >= 0 ? toScreen (trail[(size_t) hoverMark].x, trail[(size_t) hoverMark].y) : p;
+            const float w = 150.0f;
+            const bool leftSide = at.x > r.getCentreX();
+            juce::Rectangle<float> box (leftSide ? at.x - 28.0f - w : at.x + 28.0f, at.y - 9.0f, w, 18.0f);
+            box = box.constrainedWithin (r.reduced (4.0f));
+            g.setColour (Colours::lcd.withAlpha (0.85f));
+            g.fillRoundedRectangle (box.withWidth (juce::jmin (w, font (11.0f, true).getStringWidthFloat (words) + 12.0f))
+                                        .withX (leftSide ? box.getRight() - juce::jmin (w, font (11.0f, true).getStringWidthFloat (words) + 12.0f) : box.getX()), 4.0f);
+            g.setColour (Colours::text);
+            g.setFont (font (11.0f, true));
+            g.drawText (words, box.reduced (6.0f, 0.0f), leftSide ? juce::Justification::centredRight : juce::Justification::centredLeft);
+        }
+        // how it works, under the map
+        g.setColour (Colours::dimText);
+        g.setFont (font (10.5f));
+        g.drawFittedText ("Drag the big dot to change how the beat plays. Numbered dots: earlier places (1 = oldest), click one to go back.",
+                          getLocalBounds().withTop ((int) r.getBottom() + 2).reduced (4, 0), juce::Justification::centred, 2, 0.9f);
     }
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        int h = -1;
+        for (size_t i = 0; i < trail.size(); ++i)
+            if (toScreen (trail[i].x, trail[i].y).getDistanceFrom (e.position) < 10.0f) h = (int) i;
+        if (h != hoverMark) { hoverMark = h; repaint(); }
+    }
+    void mouseExit (const juce::MouseEvent&) override { if (hoverMark >= 0) { hoverMark = -1; repaint(); } }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
         for (size_t i = 0; i < trail.size(); ++i)
-            if (toScreen (trail[i].x, trail[i].y).getDistanceFrom (e.position) < 9.0f && toScreen (x, y).getDistanceFrom (e.position) > 10.0f)
+            if (toScreen (trail[i].x, trail[i].y).getDistanceFrom (e.position) < 10.0f && toScreen (x, y).getDistanceFrom (e.position) > 10.0f)
             {
                 picking = true;
                 if (onPickMark) onPickMark ((int) i);
@@ -110,7 +158,8 @@ public:
 
 private:
     bool picking = false;
-    juce::Rectangle<float> pad() const { return getLocalBounds().toFloat().reduced (2.0f); }
+    int hoverMark = -1;
+    juce::Rectangle<float> pad() const { return getLocalBounds().toFloat().reduced (2.0f).withTrimmedBottom (28.0f); }
     juce::Point<float> toScreen (float px, float py) const
     {
         const auto r = pad().reduced (12.0f);

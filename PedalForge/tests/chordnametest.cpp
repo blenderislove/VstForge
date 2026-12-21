@@ -212,7 +212,7 @@ int main()
         struct Case { std::vector<int> notes; const std::vector<int>* tuning; const char* want; bool power = false; };
         const Case cases[] { { { 48, 52, 55, 60, 64 }, &standard, "x32010" }, { { 43, 47, 50, 55, 59, 67 }, &standard, "320003" },
                              { { 45, 52, 57 }, &standard, "x022xx" }, { { 45, 52, 57 }, &standard, "577xxx", true },
-                             { { 50, 57, 62 }, &standard, "101212xxx", true }, { { 38, 45, 50 }, &dropD, "000xxx", true },
+                             { { 50, 57, 62 }, &standard, "x577xx", true }, { { 38, 45, 50 }, &dropD, "000xxx", true },
                              { { 40, 47, 52, 56, 59, 64 }, &standard, "022100" }, { { 47, 54, 59, 62, 66 }, &standard, "x24432" } };
         for (const auto& c : cases)
         {

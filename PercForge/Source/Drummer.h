@@ -67,12 +67,64 @@ public:
         homeR = snareTop + V3 { 0.10f * U, 0.0f, 0.0f } * -1.0f;
         homeL = snareTop + V3 { 0.03f * U, 0.0f, -0.02f * U };
         for (auto& h : hands) { h.from = h.contact = &h == &hands[0] ? homeR : homeL; }
+        legObstacles.clear();
+        for (const auto& o : kit.objs)
+        {
+            std::string n;
+            for (char c : o.name) { if (c == '.' || c == '_') break; n += (char) std::tolower ((unsigned char) c); }
+            if (n.rfind ("snare", 0) != 0 && n.rfind ("tom", 0) != 0 && n.rfind ("floortom", 0) != 0) continue;
+            // the shell only (the head's circle, down by the drum's depth), not the stand or legs under it
+            const Disk d = o.playDisk (false);
+            const float depth = (n.rfind ("snare", 0) == 0 ? 0.16f : n.rfind ("floortom", 0) == 0 ? 0.45f : 0.3f) * U;
+            legObstacles.push_back ({ d.centre.x, d.centre.z, d.radius * 1.04f, std::max (o.lo.y, d.centre.y - depth), d.centre.y + 0.01f * U });
+        }
         torsoLean = { 0, 0, 0 };
         placed = true;
         buildMaterials();
     }
 
     float units() const { return U; }
+    // for the tests (metres): how deep the legs reach into the snare / toms, and how deep any hair is inside the body
+    float legOverlap() const
+    {
+        float worst = 0.0f;
+        for (int i = 0; i < 2; ++i)
+            for (int seg = 0; seg < 2; ++seg)
+            {
+                const V3 a = seg == 0 ? P.hip[i] : P.knee[i], b = seg == 0 ? P.knee[i] : P.ankle[i];
+                const float lr = (seg == 0 ? 0.075f : 0.055f) * U;
+                for (int st = 0; st <= 10; ++st)
+                {
+                    const V3 q = a + (b - a) * ((float) st / 10.0f);
+                    for (const auto& o : legObstacles)
+                        if (q.y >= o.y0 - lr && q.y <= o.y1 + lr)
+                            worst = std::max (worst, o.r + lr - std::sqrt ((q.x - o.cx) * (q.x - o.cx) + (q.z - o.cz) * (q.z - o.cz)));
+                }
+            }
+        return worst / U;
+    }
+    float hairInBody() const
+    {
+        float worst = 0.0f;
+        auto depth = [&] (V3 p, V3 a, V3 b, float r)
+        {
+            const V3 ab = b - a;
+            const float tq = std::clamp (dot (p - a, ab) / std::max (1e-9f, dot (ab, ab)), 0.0f, 1.0f);
+            return r - len (p - (a + ab * tq));
+        };
+        for (const auto& lk : locks)
+            for (int i = 2; i < kLockPts; ++i)
+            {
+                const V3 p = lk.p[i];
+                worst = std::max (worst, depth (p, P.pelvis + up() * (0.1f * U), P.chest, 0.15f * U));
+                for (int s2 = 0; s2 < 2; ++s2)
+                {
+                    worst = std::max (worst, depth (p, P.shoulder[s2], P.elbow[s2], 0.055f * U));
+                    worst = std::max (worst, depth (p, P.elbow[s2], P.hand[s2], 0.035f * U));
+                }
+            }
+        return worst / U;
+    }
     V3 seatPoint() const { return seat; }
     void setHome (Limb hand, V3 p) { (hand == LeftHand ? homeL : homeR) = p; hands[hand == LeftHand ? 1 : 0].contact = p; hands[hand == LeftHand ? 1 : 0].from = p; }
 
@@ -329,6 +381,10 @@ private:
     std::array<perc::FootTech, 2> tech { perc::FootTech::HeelUp, perc::FootTech::HeelUp };
     std::array<double, 2> footLast { -100.0, -100.0 }, footPrev { -100.0, -100.0 }, techT { -100.0, -100.0 };
     std::array<float, 2> yaw {}, heelLift {}, slideFwd {};
+    std::array<float, 2> kneeTurn {};   // how far each knee is turned out of the drums' way (radians, kept between frames)
+    // the snare and toms as upright cylinders the legs stay out of (from place())
+    struct LegObstacle { float cx, cz, r, y0, y1; };
+    std::vector<LegObstacle> legObstacles;
     std::array<int, 2> swivelSide { 1, 1 };
     void footStroke (int f, double now, float v)
     {
@@ -572,7 +628,6 @@ private:
         P.head = P.neck + headRot (up() * (0.165f * U) + fwd() * (0.04f * U));
         // the mouth opens when it's loud: shouting along in a spin
         P.mouth += (std::clamp ((e - 0.55f) / 0.45f, 0.0f, 1.0f) * 0.6f + spinAmt * 0.4f - P.mouth) * smooth (0.12f);
-        hair (dt);
 
         // arms: two bones, elbows out and down
         for (int i = 0; i < 2; ++i)
@@ -654,8 +709,52 @@ private:
             const float hgt = std::sqrt (std::max (0.0f, th * th - along * along));
             const V3 pole0 = norm (up() + fwd() * 0.6f + right() * (i == 0 ? 0.25f : -0.25f));
             const V3 pole = norm (pole0 - ax * dot (pole0, ax));
-            P.knee[i] = P.hip[i] + ax * along + pole * hgt;
+            // the knee turns around the hip-ankle line (the leg's only free way) until thigh and shin clear the snare
+            // and the toms: the smallest turn that works, starting from last frame's so it doesn't flicker
+            auto kneeAt = [&] (float a)
+            {
+                const V3 q = pole * std::cos (a) + cross (ax, pole) * std::sin (a);   // pole turned by a about ax
+                return P.hip[i] + ax * along + q * hgt;
+            };
+            auto inside = [&] (V3 k)
+            {
+                float worst = 0.0f;
+                for (int seg = 0; seg < 2; ++seg)
+                {
+                    const V3 a = seg == 0 ? P.hip[i] : k, b = seg == 0 ? k : P.ankle[i];
+                    const float lr = (seg == 0 ? 0.075f : 0.055f) * U;
+                    for (int st = 0; st <= 6; ++st)
+                    {
+                        const V3 q = a + (b - a) * ((float) st / 6.0f);
+                        for (const auto& o : legObstacles)
+                        {
+                            if (q.y < o.y0 - lr || q.y > o.y1 + lr) continue;
+                            const float dx = q.x - o.cx, dz = q.z - o.cz;
+                            worst = std::max (worst, o.r + lr - std::sqrt (dx * dx + dz * dz));
+                        }
+                    }
+                }
+                return worst;
+            };
+            float& kt = kneeTurn[(size_t) i];
+            if (inside (kneeAt (kt)) > 0.0f || std::abs (kt) > 0.0f)
+            {
+                float best = kt, bestIn = inside (kneeAt (kt)) + std::abs (kt) * 0.01f * U;
+                for (int k = 0; k <= 28; ++k)
+                    for (float sgn : { 1.0f, -1.0f })
+                    {
+                        const float a = sgn * 0.05f * (float) k;
+                        const float pen = inside (kneeAt (a));
+                        const float cost = pen + std::abs (a) * 0.01f * U;   // clear first, then the least turned
+                        if (cost < bestIn - 1e-6f) { bestIn = cost; best = a; }
+                    }
+                // out of a drum at once; back toward the natural bend smoothly
+                if (inside (kneeAt (kt)) > 0.0f) kt = best;
+                else kt += (best - kt) * smooth (0.03f);
+            }
+            P.knee[i] = kneeAt (kt);
         }
+        hair (dt);   // last: it is kept out of where the arms and body are now, not where they were
     }
 
     // the head's frame: forward (where it looks), its left, and up through the crown
@@ -728,7 +827,7 @@ private:
             }
             hairInit = true;
             hairMoving = false;
-            return;
+            dt = 1.0f / 60.0f;   // then one ordinary step from rest, so it starts outside the body too
         }
         const int steps = dt > 1.0f / 45.0f ? 2 : 1;
         const float h = dt / (float) steps;
@@ -748,29 +847,44 @@ private:
                     // gravity, and its own shape (weaker toward the ends, which just hang)
                     lk.p[i] = lk.p[i] + v + g + (rest[i] - lk.p[i]) * (0.06f - 0.04f * (float) i / (float) (kLockPts - 1));
                 }
+                // off the head and face, outside the chest, the back, the shoulders, both arms and the hips (the body
+                // as the capsules it is drawn with, plus the lock's own thickness)
+                auto collide = [&] (int i)
+                {
+                    keepOffHead (lk.p[i], i);
+                    const float lr = lockRadius (i) * U;
+                    auto keepOut = [&] (V3 c, float r)
+                    {
+                        const V3 e = lk.p[i] - c;
+                        const float el = len (e);
+                        if (el < r && el > 1e-6f) lk.p[i] = c + e * (r / el);
+                    };
+                    auto keepOutSeg = [&] (V3 a, V3 b, float r)
+                    {
+                        const V3 ab = b - a;
+                        const float tq = std::clamp (dot (lk.p[i] - a, ab) / std::max (1e-9f, dot (ab, ab)), 0.0f, 1.0f);
+                        keepOut (a + ab * tq, r);
+                    };
+                    keepOut (chestBall, 0.2f * U);
+                    keepOutSeg (P.pelvis + up() * (0.1f * U), P.chest, 0.175f * U + lr);
+                    keepOutSeg (P.shoulder[0], P.shoulder[1], 0.075f * U + lr);
+                    keepOutSeg (P.pelvis - up() * (0.05f * U), P.pelvis + up() * (0.1f * U), 0.15f * U + lr);
+                    for (int s2 = 0; s2 < 2; ++s2)   // the arms last: they move most, and they're in front
+                    {
+                        keepOutSeg (P.shoulder[s2], P.elbow[s2], 0.065f * U + lr);
+                        keepOutSeg (P.elbow[s2], P.hand[s2], 0.045f * U + lr);
+                    }
+                };
                 for (int it = 0; it < 2; ++it)
                     for (int i = 1; i < kLockPts; ++i)
                     {
                         V3 d = lk.p[i] - lk.p[i - 1];
                         const float l = len (d);
                         if (l > 1e-6f) lk.p[i] = lk.p[i - 1] + d * (kLockSeg * U / l);
-                        // off the head and the face, and off the shoulders
-                        keepOffHead (lk.p[i], i);
-                        auto keepOut = [&] (V3 c, float r)
-                        {
-                            const V3 e = lk.p[i] - c;
-                            const float el = len (e);
-                            if (el < r && el > 1e-6f) lk.p[i] = c + e * (r / el);
-                        };
-                        keepOut (chestBall, 0.2f * U);
-                        // and outside the back: the torso as a capsule from the waist to the chest
-                        {
-                            const V3 a = P.pelvis + up() * (0.1f * U), b = P.chest;
-                            const V3 ab = b - a;
-                            const float tq = std::clamp (dot (lk.p[i] - a, ab) / std::max (1e-6f, dot (ab, ab)), 0.0f, 1.0f);
-                            keepOut (a + ab * tq, 0.175f * U + lockRadius (i) * U);
-                        }
+                        collide (i);
                     }
+                for (int pass = 0; pass < 3; ++pass)   // last word to the body: nothing ends up inside it
+                    for (int i = 1; i < kLockPts; ++i) collide (i);
                 for (int i = 1; i < kLockPts; ++i) moved = std::max (moved, len (lk.p[i] - lk.prev[i]));
             }
         hairMoving = moved > 0.0004f * U;

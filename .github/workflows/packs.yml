@@ -36,6 +36,7 @@ jobs:
           for r in karoryfer.big-rusty-drums karoryfer.frankensnare karoryfer.unruly-drums virtuosity_drums SMDrums karoryfer.swirly-drums karoryfer.gogodze-phu-vol-ii; do
             git clone --filter=blob:none --no-checkout "https://github.com/sfzinstruments/$r" "src/$r"
           done
+          git clone --filter=blob:none --no-checkout "https://github.com/sgossner/VCSL" "src/VCSL"
       - name: Lite packs (FLAC)
         run: python PercForge/tools/make_packs.py src flac
       - name: Full packs (FLAC)

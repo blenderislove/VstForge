@@ -136,6 +136,8 @@ on/off, and patch cables run between the pedals in chain order.
 
 ## PLAYER: a guitarist who plays along
 
+![PLAYER screen](../docs/screenshots/pedalforge-player.jpg)
+
 Press **PLAYER** in the header and a guitarist takes the stage over the board (the same long-haired guy as PercForge's
 drummer). He listens to your guitar and plays what you play:
 - every pick stroke moves his pick across the strings: whole strums for chords (down on the beat, up in between),

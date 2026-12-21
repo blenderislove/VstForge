@@ -163,22 +163,57 @@ inline Fingering retune (const Fingering& in, const Tuning& t)
     return f;
 }
 
+// a power chord grip: the root (on the very note heard in the bass when it can be), its fifth and its octave on
+// the next two strings up; index on the root, ring and little finger on the others (in a drop tuning the index
+// lies across all three). Played low on the neck: the 5th string at fret 7 rather than the 6th at fret 12.
+inline Fingering forPower (int root, int bassNote, const Tuning& t)
+{
+    Fingering best;
+    float bestCost = 1e9f;
+    for (int s = 0; s <= 2; ++s)
+        for (int r = 0; r <= 15; ++r)
+        {
+            const int note = t.open[s] + r;
+            if (note % 12 != ((root % 12) + 12) % 12) continue;
+            const int f5 = note + 7 - t.open[s + 1], f8 = note + 12 - t.open[s + 2];
+            if (f5 < 0 || f8 < 0) continue;
+            const int lo = std::min ({ r, f5, f8 }), hi = std::max ({ r, f5, f8 });
+            if (hi - lo > 4 || (r == 0 && (f5 > 4 || f8 > 4))) continue;
+            // the 6th or 5th string (the 4th only when nothing else works), low frets, open strings welcome
+            const float stringCost[3] { 0.0f, 4.0f, 9.0f };
+            float cost = stringCost[s] + 0.5f * (float) r + 1.5f * (float) std::max (0, r - 7) + (r == 0 ? -2.0f : 0.0f);
+            if (bassNote >= 0) cost += note == bassNote ? 0.0f : 10.0f + 0.1f * (float) std::abs (note - bassNote);   // the bass heard is where the root is
+            if (cost >= bestCost) continue;
+            bestCost = cost;
+            Fingering f;
+            f.fret[s] = r; f.fret[s + 1] = f5; f.fret[s + 2] = f8;
+            if (f5 == r && f8 == r)   // a drop tuning: one finger across
+            {
+                for (int k = 0; k < 3; ++k) f.finger[s + k] = r == 0 ? 0 : 1;
+                if (r > 0) { f.barre = r; f.barreFrom = s; }
+            }
+            else
+            {
+                // index on the root, ring and little finger on the others; from an open root: index and middle
+                f.finger[s] = r == 0 ? 0 : 1;
+                f.finger[s + 1] = f5 == 0 ? 0 : (r == 0 ? 1 : 3);
+                f.finger[s + 2] = f8 == 0 ? 0 : (r == 0 ? 2 : 4);
+            }
+            f.base = std::max (1, r);
+            best = f;
+        }
+    return best;
+}
+
 // a shape for a chord: root (pitch class), its pitch classes, and the lowest note heard (MIDI, -1 = unknown)
-inline Fingering forChord (int root, int pcs, int bassNote, const Tuning& t)
+inline Fingering forChord (int root, int pcs, int bassNote, const Tuning& t, bool preferPower = false)
 {
     const int shift = t.shift();
-    // drop tunings (low string 2 below the pattern): power chords are one finger across the three low strings
-    if (t.open[0] - kOpen[0] - shift == -2 && kindOf (pcs, root) == Power
-        && (bassNote < 0 || ((bassNote - t.open[0]) % 12 + 12) % 12 == ((root - t.open[0]) % 12 + 12) % 12))
-    {
-        int r = ((root - t.open[0]) % 12 + 12) % 12;
-        if (bassNote >= t.open[0] && bassNote - t.open[0] <= 17) r = bassNote - t.open[0];
-        Fingering f;
-        for (int s = 0; s < 3; ++s) { f.fret[s] = r; f.finger[s] = r == 0 ? 0 : 1; }
-        if (r > 0) { f.barre = r; f.barreFrom = 0; }
-        f.base = std::max (1, r);
-        return f;
-    }
+    // power chords (and, when power chords are preferred, any chord with a fifth that isn't a 7th / sus): the grip
+    const Kind kind = kindOf (pcs, root);
+    const bool hasFifth = (pcs >> ((root + 7) % 12)) & 1;
+    if (kind == Power || (preferPower && hasFifth && (kind == Major || kind == Minor)))
+        return forPower (root, bassNote, t);
     if (shift == 0 && t.open[0] == kOpen[0]) return forChord (root, pcs, bassNote);
     // the shape that sounds this chord in standard tuning `shift` semitones away
     const auto std6 = forChord (((root - shift) % 12 + 12) % 12, ((pcs << (12 - ((shift % 12 + 12) % 12))) | (pcs >> ((shift % 12 + 12) % 12))) & 0xfff,

@@ -119,7 +119,7 @@ inline void nameChord (int pcs, int bass, Result& r)
 
 // Where the notes are on the neck: each note on its own string (lower notes on lower strings), frets 0..17, the
 // hand as compact as it can be (the span of the fretted notes, then how high up), open strings when they fit.
-// powerPosition: the root on the lowest string it can be on, the rest on the strings right above it (how power
+// powerPosition: the root low on the neck on the 6th or 5th string (5th string fret 7 before 6th string fret 12), the rest on the strings right above it (how power
 // chords are played), even if open strings would also fit.
 // tuning: the open strings' MIDI notes, lowest string first. Returns the fret per string (-1 = not played).
 inline std::vector<int> placeOnNeck (std::vector<int> notes, const std::vector<int>& tuning, bool powerPosition = false)
@@ -160,7 +160,8 @@ inline std::vector<int> placeOnNeck (std::vector<int> notes, const std::vector<i
             }
             const int span = hi < 0 ? 0 : hi - lo;
             const double fit = std::abs (played - want) * 1.5 + offOctave * 2.0 + twice * 1.5;
-            const double cost = powerPosition ? first * 5.0 + gaps * 3.0 + span * 1.0 + (hi < 0 ? 0 : lo * 0.05) + fit
+            const double cost = powerPosition ? (first == 0 ? 0.0 : first == 1 ? 4.0 : 9.0 + first) + gaps * 3.0 + span * 1.0
+                                                    + (hi < 0 ? -2.0 : lo * 0.5 + 1.5 * std::max (0, lo - 7)) + fit
                                               : span * 2.0 + sum * 0.15 + gaps * 3.0 + (hi < 0 ? 0 : lo * 0.3) + fit;
             if (cost < bestCost) { bestCost = cost; best = cur; }
             return;

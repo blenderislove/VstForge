@@ -880,6 +880,80 @@ static std::vector<int> tunerTuningNotes (const PedalForgeProcessor& proc)
     return notes;
 }
 
+// a fretboard seen from above (lowest string at the bottom): the open strings' names on the left, frets numbered under
+// it, a dot with the note's name on each pressed string, a ring on an open string, x on a string not played. Shared by
+// the CHORD panel and the PLAYER screen's strip.
+static void drawNeck (juce::Graphics& g, juce::Rectangle<float> area, const std::vector<int>& tuning, const std::vector<int>& frets,
+                      juce::Colour ink, int count = 10)
+{
+    if (tuning.empty()) return;
+    // the neck as you look down at it: lowest string at the bottom, open strings marked left of the nut
+    int lo = 99, hi = 0;
+    for (int f : frets) if (f > 0) { lo = std::min (lo, f); hi = std::max (hi, f); }
+    const int first = hi <= count ? 0 : std::max (1, lo - 2) - 1;   // frets first+1 .. first+count are shown
+    const int ns = (int) tuning.size();
+    auto neck = area.withTrimmedLeft (34.0f).withTrimmedBottom (14.0f);
+    const float openW = 26.0f;
+    auto board = neck.withTrimmedLeft (openW);
+    const float fw = board.getWidth() / (float) count, sh = neck.getHeight() / (float) std::max (1, ns);
+    auto fretCentre = [&] (int f) { return f == 0 ? neck.getX() + openW * 0.5f : board.getX() + fw * ((float) (f - first) - 0.5f); };
+
+    g.setColour (juce::Colour (0xff2a2016));
+    g.fillRoundedRectangle (board, 3.0f);
+    for (int f = first + 1; f <= first + count; ++f)   // inlays
+        if (f == 3 || f == 5 || f == 7 || f == 9 || f == 15 || f == 17 || f == 12 || f == 24)
+        {
+            g.setColour (juce::Colour (0xff5a4a38));
+            const float x = fretCentre (f);
+            if (f % 12 == 0) { g.fillEllipse (x - 4, board.getY() + sh - 4, 8, 8); g.fillEllipse (x - 4, board.getBottom() - sh - 4, 8, 8); }
+            else g.fillEllipse (x - 4, board.getCentreY() - 4, 8, 8);
+        }
+    for (int k = 0; k <= count; ++k)   // fret wires (the nut when the neck starts at fret 0)
+    {
+        const float x = board.getX() + fw * (float) k;
+        const bool nut = first == 0 && k == 0;
+        g.setColour (nut ? juce::Colour (0xffe8e2d0) : juce::Colour (0xffa0a4aa));
+        g.fillRect (x - (nut ? 2.5f : 1.0f), board.getY(), nut ? 5.0f : 2.0f, board.getHeight());
+        if (k > 0)
+        {
+            g.setColour (Colours::dim);
+            g.setFont (font (10.0f));
+            g.drawText (juce::String (first + k), juce::Rectangle<float> (x - fw, board.getBottom() + 1.0f, fw, 12.0f), juce::Justification::centred);
+        }
+    }
+    const float d = std::min (sh * 0.82f, fw * 0.7f);
+    for (int s = 0; s < ns; ++s)
+    {
+        const float y = neck.getBottom() - sh * ((float) s + 0.5f);
+        const float thick = 0.8f + 1.6f * (float) (ns - 1 - s) / (float) std::max (1, ns - 1);   // low strings thicker
+        g.setColour (juce::Colour (0xffc9c3b3).withAlpha (0.85f));
+        g.fillRect (board.getX(), y - thick * 0.5f, board.getWidth(), thick);
+        g.setColour (Colours::dim);
+        g.setFont (font (11.0f, true));
+        g.drawText (pitchName (tuning[(size_t) s]), juce::Rectangle<float> (neck.getX() - 34.0f, y - 8.0f, 26.0f, 16.0f), juce::Justification::centredRight);
+        const int f = s < (int) frets.size() ? frets[(size_t) s] : -1;
+        if (f < 0)   // not played
+        {
+            g.setColour (Colours::dim.withAlpha (0.7f));
+            g.setFont (font (13.0f, true));
+            g.drawText ("x", juce::Rectangle<float> (fretCentre (0) - 8.0f, y - 8.0f, 16.0f, 16.0f), juce::Justification::centred);
+            continue;
+        }
+        if (f > 0 && (f <= first || f > first + count)) continue;
+        const juce::Rectangle<float> dot (fretCentre (f) - d * 0.5f, y - d * 0.5f, d, d);
+        g.setColour (ink);
+        if (f == 0)
+        {
+            g.drawEllipse (dot.reduced (3.0f), 2.0f);   // an open string: a ring by the nut
+            continue;
+        }
+        g.fillEllipse (dot);
+        g.setColour (juce::Colours::black);
+        g.setFont (font (juce::jmin (12.0f, d * 0.5f), true));
+        g.drawText (pitchName (tuning[(size_t) s] + f), dot, juce::Justification::centred);
+    }
+}
+
 namespace
 {
 // The panel under the CHORD box: the chord, its notes, where they are on the neck (in the tuner's tuning), and the
@@ -936,73 +1010,8 @@ public:
         g.drawText ("Tuning: " + view->tuningName() + "  (set in the tuner)", top, juce::Justification::centredLeft);
         area.removeFromTop (8);
 
-        // the neck as you look down at it: lowest string at the bottom, open strings marked left of the nut
-        const auto frets = chords::placeOnNeck (view->chordNotes(), tuning, view->prefersPowerChords());
-        int lo = 99, hi = 0;
-        for (int f : frets) if (f > 0) { lo = std::min (lo, f); hi = std::max (hi, f); }
-        const int first = hi <= 10 ? 0 : std::max (1, lo - 2) - 1;   // frets first+1 .. first+count are shown
-        const int count = 10;
-        const int ns = (int) tuning.size();
-        auto neck = area.withTrimmedLeft (34).withTrimmedBottom (14).toFloat();
-        const float openW = 26.0f;
-        auto board = neck.withTrimmedLeft (openW);
-        const float fw = board.getWidth() / (float) count, sh = neck.getHeight() / (float) std::max (1, ns);
-        auto fretCentre = [&] (int f) { return f == 0 ? neck.getX() + openW * 0.5f : board.getX() + fw * ((float) (f - first) - 0.5f); };
-
-        g.setColour (juce::Colour (0xff2a2016));
-        g.fillRoundedRectangle (board, 3.0f);
-        for (int f = first + 1; f <= first + count; ++f)   // inlays
-            if (f == 3 || f == 5 || f == 7 || f == 9 || f == 15 || f == 17 || f == 12 || f == 24)
-            {
-                g.setColour (juce::Colour (0xff5a4a38));
-                const float x = fretCentre (f);
-                if (f % 12 == 0) { g.fillEllipse (x - 4, board.getY() + sh - 4, 8, 8); g.fillEllipse (x - 4, board.getBottom() - sh - 4, 8, 8); }
-                else g.fillEllipse (x - 4, board.getCentreY() - 4, 8, 8);
-            }
-        for (int k = 0; k <= count; ++k)   // fret wires (the nut when the neck starts at fret 0)
-        {
-            const float x = board.getX() + fw * (float) k;
-            const bool nut = first == 0 && k == 0;
-            g.setColour (nut ? juce::Colour (0xffe8e2d0) : juce::Colour (0xffa0a4aa));
-            g.fillRect (x - (nut ? 2.5f : 1.0f), board.getY(), nut ? 5.0f : 2.0f, board.getHeight());
-            if (k > 0)
-            {
-                g.setColour (Colours::dim);
-                g.setFont (font (10.0f));
-                g.drawText (juce::String (first + k), juce::Rectangle<float> (x - fw, board.getBottom() + 1.0f, fw, 12.0f), juce::Justification::centred);
-            }
-        }
-        const float d = std::min (sh * 0.82f, fw * 0.7f);
-        for (int s = 0; s < ns; ++s)
-        {
-            const float y = neck.getBottom() - sh * ((float) s + 0.5f);
-            const float thick = 0.8f + 1.6f * (float) (ns - 1 - s) / (float) std::max (1, ns - 1);   // low strings thicker
-            g.setColour (juce::Colour (0xffc9c3b3).withAlpha (0.85f));
-            g.fillRect (board.getX(), y - thick * 0.5f, board.getWidth(), thick);
-            g.setColour (Colours::dim);
-            g.setFont (font (11.0f, true));
-            g.drawText (pitchName (tuning[(size_t) s]), juce::Rectangle<float> (neck.getX() - 34.0f, y - 8.0f, 26.0f, 16.0f), juce::Justification::centredRight);
-            const int f = s < (int) frets.size() ? frets[(size_t) s] : -1;
-            if (f < 0)   // not played
-            {
-                g.setColour (Colours::dim.withAlpha (0.7f));
-                g.setFont (font (13.0f, true));
-                g.drawText ("x", juce::Rectangle<float> (fretCentre (0) - 8.0f, y - 8.0f, 16.0f, 16.0f), juce::Justification::centred);
-                continue;
-            }
-            if (f > 0 && (f <= first || f > first + count)) continue;
-            const juce::Rectangle<float> dot (fretCentre (f) - d * 0.5f, y - d * 0.5f, d, d);
-            g.setColour (fresh ? Colours::accent : Colours::dim);
-            if (f == 0)
-            {
-                g.drawEllipse (dot.reduced (3.0f), 2.0f);   // an open string: a ring by the nut
-                continue;
-            }
-            g.fillEllipse (dot);
-            g.setColour (juce::Colours::black);
-            g.setFont (font (juce::jmin (12.0f, d * 0.5f), true));
-            g.drawText (pitchName (tuning[(size_t) s] + f), dot, juce::Justification::centred);
-        }
+        drawNeck (g, area.toFloat(), tuning, chords::placeOnNeck (view->chordNotes(), tuning, view->prefersPowerChords()),
+                  fresh ? Colours::accent : Colours::dim);
     }
 
 private:
@@ -1122,6 +1131,7 @@ void ChordView::paint (juce::Graphics& g)
 
 PlayerView::PlayerView (PedalForgeProcessor& p) : proc (p)
 {
+    setOpaque (true);   // it paints every pixel: nothing under it gets repainted each frame
     handCam = skins::settings()->getBoolValue ("playerHand", false);
     auto setup = [this] (juce::TextButton& b, const char* tip)
     {
@@ -1162,6 +1172,11 @@ void PlayerView::visibilityChanged()
     else stopTimer();
 }
 
+juce::Rectangle<int> PlayerView::viewArea() const
+{
+    return getLocalBounds().withTrimmedBottom (juce::jmin (130, getHeight() / 4));
+}
+
 void PlayerView::resized()
 {
     auto top = getLocalBounds().reduced (12, 10).removeFromTop (28);
@@ -1183,6 +1198,8 @@ void PlayerView::heard (const guitar::Heard& h, double t)
         base = f.base;
         noteString = f.lowestString();
         lastNote = midi;
+        pressed = f;
+        pressedT = t;
         player.fret (f, t, true);
         chordName = chords::kNoteNames[midi % 12];
     };
@@ -1215,7 +1232,9 @@ void PlayerView::heard (const guitar::Heard& h, double t)
             soloMode = false;
             lastChordT = t;
             lastNote = -1;
-            shape = fingering::forChord (h.root, h.pcs, h.midi, tuning);
+            shape = fingering::forChord (h.root, h.pcs, h.midi, tuning, preferPower);
+            pressed = shape;
+            pressedT = t;
             base = shape.base;
             player.fret (shape, t, false);
             chordName = juce::String (h.name);
@@ -1242,6 +1261,7 @@ void PlayerView::timerCallback()
         o.lowNote = *std::min_element (notes.begin(), notes.end()) - 1;
         o.highNote = *std::max_element (notes.begin(), notes.end()) + 22;
         o.powerChords = skins::settings()->getBoolValue ("chordPower", false);
+        preferPower = o.powerChords;
         ear.setOptions (o);
     }
     fresh.resize (4096);
@@ -1264,7 +1284,8 @@ void PlayerView::timerCallback()
 void PlayerView::render()
 {
     const float scale = juce::jmin (juce::Component::getApproximateScaleFactorForComponent (this), 2.0f);
-    int w = juce::jmax (8, (int) ((float) getWidth() * scale)), h = juce::jmax (8, (int) ((float) getHeight() * scale));
+    const auto va = viewArea();
+    int w = juce::jmax (8, (int) ((float) va.getWidth() * scale)), h = juce::jmax (8, (int) ((float) va.getHeight() * scale));
     // keep a frame under ~1.4 M pixels, so it stays quick on big screens
     const float shrink = juce::jmin (1.0f, std::sqrt (1.4e6f / (float) (w * h)));
     w = (int) ((float) w * shrink); h = (int) ((float) h * shrink);
@@ -1294,72 +1315,104 @@ void PlayerView::render()
         for (V3 p : { V3 { -0.6f, 0.4f, 0 }, V3 { 0.8f, 0.4f, 0 }, V3 { -0.6f, 2.05f, 0 }, V3 { 0.8f, 2.05f, 0 } })   // from the knees up
             box.pos.push_back (p);
     }
+    // the mouse: turn (yaw / pitch on top of the view's own), zoom about the middle, pan in screen pixels
+    cam.yaw += viewYaw;
+    cam.pitch = juce::jlimit (-0.6f, 1.45f, cam.pitch + viewPitch);
     cam.fit (box, (float) w, (float) h, 0.03f);
-    perc3d::render (player.mesh(), cam, w, h, 1, pixels, &depth, nullptr, true);
-    // flat colours with an ink line wherever the depth jumps: fingers over fingers still read. This runs on every
-    // frame over up to 1.4 M pixels, so: the image is kept between frames, depth is padded by one pixel (no edge
-    // clamping per neighbour) and the rows are split over a few threads (was ~30 ms a frame on a big window).
+    const float toPx = (float) w / (float) juce::jmax (1, va.getWidth());
+    cam.f *= viewZoom;
+    cam.cx = (float) w * 0.5f + (cam.cx - (float) w * 0.5f) * viewZoom + viewPan.x * toPx;
+    cam.cy = (float) h * 0.5f + (cam.cy - (float) h * 0.5f) * viewZoom + viewPan.y * toPx;
+    perc3d::render (player.mesh(), cam, w, h, 1, pixels, nullptr, nullptr, true);
+    // flat colours, no outlines: the same look as PercForge's drum kit. The background is baked into an opaque
+    // image, so a frame is one plain image draw (and the board under this view is never repainted)
     if (! frame.isValid() || frame.getWidth() != w || frame.getHeight() != h)
-        frame = juce::Image (juce::Image::ARGB, w, h, true);
-    const int pw = w + 2;
-    inkDepth.resize ((size_t) pw * (size_t) (h + 2));
-    auto at = [&] (int x, int y) -> float& { return inkDepth[(size_t) (y + 1) * (size_t) pw + (size_t) (x + 1)]; };
+        frame = juce::Image (juce::Image::RGB, w, h, false);
+    juce::Image::BitmapData bd (frame, juce::Image::BitmapData::writeOnly);
+    const juce::Colour top (0xff2b2e38), bottom (0xff16171c);
     for (int y = 0; y < h; ++y)
+    {
+        const auto bg = top.interpolatedWith (bottom, (float) y / (float) juce::jmax (1, h - 1));
+        const int br = bg.getRed(), bgG = bg.getGreen(), bb = bg.getBlue();
+        auto* line = bd.getLinePointer (y);
+        const auto* src = pixels.data() + (size_t) y * (size_t) w;
         for (int x = 0; x < w; ++x)
         {
-            const float d = depth[(size_t) y * (size_t) w + (size_t) x];
-            at (x, y) = d > 0.0f ? d : 1e9f;   // background = far away
+            const auto v = src[x];
+            const int a = (int) (v >> 24), ia = 255 - a;
+            auto* px = reinterpret_cast<juce::PixelRGB*> (line + x * bd.pixelStride);
+            px->setARGB (255, (juce::uint8) ((((v >> 16) & 255) * a + br * ia) / 255), (juce::uint8) ((((v >> 8) & 255) * a + bgG * ia) / 255),
+                         (juce::uint8) (((v & 255) * a + bb * ia) / 255));
         }
-    for (int x = -1; x <= w; ++x) { at (x, -1) = at (juce::jlimit (0, w - 1, x), 0); at (x, h) = at (juce::jlimit (0, w - 1, x), h - 1); }
-    for (int y = 0; y < h; ++y) { at (-1, y) = at (0, y); at (w, y) = at (w - 1, y); }
-    juce::Image::BitmapData bd (frame, juce::Image::BitmapData::writeOnly);
-    auto band = [&] (int y0, int y1)
+    }
+}
+
+// the mouse, like the drum kit: drag = turn, right / middle (or shift) drag = move, wheel = zoom, double-click = reset
+void PlayerView::mouseDown (const juce::MouseEvent& e)
+{
+    dragLast = e.position;
+    dragPan = e.mods.isPopupMenu() || e.mods.isMiddleButtonDown() || e.mods.isShiftDown();
+}
+
+void PlayerView::mouseDrag (const juce::MouseEvent& e)
+{
+    const auto d = e.position - dragLast;
+    dragLast = e.position;
+    if (dragPan) viewPan += d;
+    else
     {
-        const std::ptrdiff_t off[8] { -pw - 1, -pw, -pw + 1, -1, 1, pw - 1, pw, pw + 1 };
-        for (int y = y0; y < y1; ++y)
-        {
-            auto* line = bd.getLinePointer (y);
-            const float* row = &inkDepth[(size_t) (y + 1) * (size_t) pw + 1];
-            for (int x = 0; x < w; ++x)
-            {
-                const float* c = row + x;
-                const float z = *c;
-                float jump = 0.0f;   // the biggest relative depth step to a neighbour
-                for (auto o : off)
-                {
-                    const float z2 = c[o];
-                    if (z < 1e8f || z2 < 1e8f)
-                    {
-                        const float d = std::abs (z - z2), m = juce::jmin (z, z2);
-                        if (d > jump * m) jump = d / m;
-                    }
-                }
-                const auto v = pixels[(size_t) y * (size_t) w + (size_t) x];
-                float a = (float) (v >> 24), r = (float) ((v >> 16) & 255), g = (float) ((v >> 8) & 255), b = (float) (v & 255);
-                const float k = juce::jlimit (0.0f, 1.0f, (jump - 0.012f) / 0.02f) * 0.85f;
-                if (k > 0.0f)
-                {
-                    // over the background the line is black with its own alpha; over the figure, darker colour
-                    r *= 1.0f - k; g *= 1.0f - k; b *= 1.0f - k;
-                    a = juce::jmax (a, 255.0f * k);
-                }
-                reinterpret_cast<juce::PixelARGB*> (line + x * bd.pixelStride)->setARGB ((juce::uint8) a, (juce::uint8) r, (juce::uint8) g, (juce::uint8) b);
-            }
-        }
-    };
-    const int threads = juce::jlimit (1, 8, (int) std::thread::hardware_concurrency());
-    std::vector<std::thread> pool;
-    for (int t = 1; t < threads; ++t) pool.emplace_back (band, h * t / threads, h * (t + 1) / threads);
-    band (0, h / threads);
-    for (auto& t : pool) t.join();
+        viewYaw -= d.x * 0.008f;
+        viewPitch = juce::jlimit (-1.0f, 1.2f, viewPitch + d.y * 0.006f);
+    }
+    dirty = true;
+}
+
+void PlayerView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wd)
+{
+    const float old = viewZoom;
+    viewZoom = juce::jlimit (0.5f, 6.0f, viewZoom * std::exp (wd.deltaY * 0.6f));
+    // keep the point under the mouse where it is
+    const auto c = getLocalBounds().toFloat().getCentre() + viewPan;
+    viewPan += (e.position - c) * (1.0f - viewZoom / old);
+    dirty = true;
+}
+
+void PlayerView::mouseDoubleClick (const juce::MouseEvent&)
+{
+    viewYaw = viewPitch = 0.0f;
+    viewZoom = 1.0f;
+    viewPan = {};
+    dirty = true;
 }
 
 void PlayerView::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff2b2e38), r.getCentreX(), r.getY(), juce::Colour (0xff16171c), r.getCentreX(), r.getBottom(), false));
-    g.fillRect (r);
-    if (frame.isValid()) g.drawImage (frame, r, juce::RectanglePlacement::centred);
+    const auto va = viewArea();
+    if (frame.isValid())
+    {
+        g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+        g.drawImage (frame, va.toFloat(), juce::RectanglePlacement::stretchToFit);
+    }
+    else
+    {
+        g.setColour (juce::Colour (0xff1f2129));
+        g.fillRect (va);
+    }
+    fps.tick (now());
+    g.setFont (font (11.0f, true));
+    g.setColour (juce::Colours::white.withAlpha (0.55f));
+    if (const float f = fps.fps (now()); f >= 0.5f)   // nothing while it isn't moving
+        g.drawText (juce::String (juce::roundToInt (f)) + " fps", va.reduced (10, 6).removeFromBottom (16).removeFromRight (64),
+                    juce::Justification::bottomRight);
+    // underneath: what is pressed, on a fretboard in the tuner's tuning (bright just after each stroke)
+    {
+        auto strip = getLocalBounds().withTop (va.getBottom());
+        g.setColour (juce::Colour (0xff111216));
+        g.fillRect (strip);
+        std::vector<int> open (tuning.open, tuning.open + 6), frets (pressed.fret, pressed.fret + 6);
+        const float lit = juce::jlimit (0.0f, 1.0f, 1.0f - (float) (now() - juce::jmax (pressedT, lastStrokeT)) / 1.5f);
+        drawNeck (g, strip.reduced (14, 8).toFloat(), open, frets, Colours::dim.interpolatedWith (Colours::accent, 0.35f + 0.65f * lit), 15);
+    }
     // what he plays: the chord (or note) and its shape on a chord box
     auto info = getLocalBounds().reduced (18, 12).removeFromLeft (150).removeFromTop (190);
     g.setColour (Colours::accent);

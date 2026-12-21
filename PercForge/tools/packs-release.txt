@@ -1,1 +1,1 @@
-kits-2 (4, up to 8 takes for hi-hat and ride): Ogg Vorbis packs (pack_to_ogg.py --q 4). Change this line to rebuild and re-upload the packs.
+kits-2 (5, + VCSL cowbells/tambourines, up to 8 takes for hi-hat and ride): Ogg Vorbis packs (pack_to_ogg.py --q 4). Change this line to rebuild and re-upload the packs.

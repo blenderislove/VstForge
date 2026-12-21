@@ -324,6 +324,29 @@ private:
 };
 
 // ====================================================================== camera
+// frames per second of a view that draws when it moves: tick() once per frame drawn (now in seconds); fps() is
+// averaged over half a second, 0 once nothing was drawn for a second (the view is still, nothing to measure)
+struct FpsMeter
+{
+    bool tick (double now)   // true when the number changed
+    {
+        ++frames;
+        last = now;
+        if (start < 0.0) { start = now; frames = 0; return false; }
+        if (now - start < 0.5) return false;
+        const float f = (float) frames / (float) (now - start);
+        start = now;
+        frames = 0;
+        const bool changed = std::lround (f) != std::lround (value);
+        value = f;
+        return changed;
+    }
+    float fps (double now) const { return now - last > 1.0 ? 0.0f : value; }
+    double start = -1.0, last = -100.0;
+    int frames = 0;
+    float value = 0.0f;
+};
+
 struct Camera
 {
     V3 target { 0, 0.4f, -0.4f };

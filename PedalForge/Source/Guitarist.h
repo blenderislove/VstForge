@@ -127,7 +127,7 @@ public:
 
 private:
     // ------------------------------------------------------------------ state
-    enum Mat { Skin, Shirt, Hair, Eye, Body, Guard, Board, Fret, Str, Maple, Pickup, Chrome, Pick, Jeans, Dark, Shoe, Sole, NumMats };
+    enum Mat { Skin, Shirt, Hair, Eye, Body, Guard, Board, Fret, Str, Maple, Pickup, Chrome, Pick, Jeans, Dark, Shoe, Sole, Nail, Knuckle, NumMats };
     Mesh m;
     Frame G;
     struct HandPose { V3 j[4][4]; V3 th[3]; V3 wrist; };   // guitar-local: x = from the nut toward the bridge, y = across, z = up off the board
@@ -210,12 +210,16 @@ private:
 
     // ------------------------------------------------------------------ the fretting hand (solved once per shape)
     struct FingerDims { float l[3]; float r0, r1; };
+    // an adult hand, knuckle (MCP) to tip: proximal, middle, distal (about 1 : 0.6 : 0.5), radius at knuckle / tip
     static constexpr FingerDims kFingers[4] {
-        { { 0.044f, 0.026f, 0.021f }, 0.0092f, 0.0076f },
-        { { 0.048f, 0.029f, 0.022f }, 0.0094f, 0.0078f },
-        { { 0.045f, 0.028f, 0.021f }, 0.009f, 0.0074f },
-        { { 0.036f, 0.021f, 0.019f }, 0.0082f, 0.0066f },
+        { { 0.040f, 0.024f, 0.020f }, 0.0090f, 0.0072f },   // index
+        { { 0.045f, 0.028f, 0.021f }, 0.0092f, 0.0074f },   // middle
+        { { 0.042f, 0.026f, 0.021f }, 0.0088f, 0.0071f },   // ring
+        { { 0.033f, 0.020f, 0.018f }, 0.0078f, 0.0063f },   // little
     };
+    // the knuckles across the back of the hand: about 2 cm apart, the middle one furthest out, the little one set back
+    static constexpr float kKnuckleGap = 0.02f;
+    static constexpr float kKnuckleBack[4] { 0.004f, 0.0f, 0.003f, 0.011f };
 
     // three bones from knuckle K to tip T (guitar-local), in the plane of K, T and "up": the knuckle rises and the
     // tip comes down onto the string; flat = a barre (as straight as it goes). A small grid search.
@@ -257,14 +261,22 @@ private:
             targets[fi - 1] = tipOn ((float) s, ch.fret[s]);
             used[fi - 1] = true;
         }
-        V3 K[4];
+        // the hand sits where its fingers have to go; the knuckles keep a real hand's spacing (index toward the nut)
+        // and the fingers fan out from them to their frets
+        float centre = 0.0f;
         for (int i = 0; i < 4; ++i)
         {
             const int lane = base + i;
-            const float dl = 0.5f * (fretDist (lane) + fretDist (lane - 1));
-            const float d = used[i] ? 0.5f * dl + 0.5f * targets[i].x : dl;
+            const float x = used[i] ? targets[i].x : 0.5f * (fretDist (lane) + fretDist (lane - 1));
+            centre += (x - ((float) i - 1.5f) * kKnuckleGap) * 0.25f;
+        }
+        V3 K[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            const float d = centre + ((float) i - 1.5f) * kKnuckleGap;
             // the knuckle sits a comfortable reach back from its string (further under the neck for the high strings)
-            const float y = used[i] ? std::min (-(0.5f * stringSpan (d) + 0.012f), targets[i].y - 0.052f) : -(0.5f * stringSpan (d) + 0.017f);
+            float y = used[i] ? std::min (-(0.5f * stringSpan (d) + 0.012f), targets[i].y - 0.052f) : -(0.5f * stringSpan (d) + 0.017f);
+            y -= kKnuckleBack[i];
             K[i] = { d, y, 0.022f };
         }
         if (ch.barre > 0)
@@ -549,11 +561,22 @@ private:
         const V3 n = G.n, a = G.a, f = G.f;
         const V3 bridge = G.nut - n * L;
         const float top = -0.012f, back = -0.058f;
-        slab (bridge - n * 0.05f, n, a, f, 0.17f, 0.165f, top, back, Body);
-        slab (bridge + n * 0.16f, n, a, f, 0.12f, 0.142f, top, back, Body);
-        slab (bridge + n * 0.27f + a * 0.085f, n, a, f, 0.08f, 0.042f, top, back, Body);
-        slab (bridge + n * 0.25f - a * 0.095f, n, a, f, 0.065f, 0.04f, top, back, Body);
-        slab (bridge + n * 0.08f - a * 0.03f, n, a, f, 0.16f, 0.1f, top + 0.0015f, top, Guard);
+        // a double-cutaway solid body: the outline (toward the neck, across; from the bridge) smoothed and cut out
+        static const std::vector<std::array<float, 2>> kBody = smooth ({
+            { -0.225f, 0.0f }, { -0.205f, 0.095f }, { -0.15f, 0.155f }, { -0.06f, 0.175f }, { 0.03f, 0.162f }, { 0.095f, 0.132f },
+            { 0.15f, 0.126f }, { 0.225f, 0.132f }, { 0.3f, 0.118f }, { 0.348f, 0.088f }, { 0.344f, 0.058f }, { 0.3f, 0.044f },
+            { 0.245f, 0.036f }, { 0.215f, 0.03f }, { 0.215f, -0.03f }, { 0.25f, -0.044f }, { 0.296f, -0.068f }, { 0.314f, -0.094f },
+            { 0.29f, -0.12f }, { 0.22f, -0.134f }, { 0.14f, -0.128f }, { 0.08f, -0.136f }, { 0.0f, -0.165f }, { -0.085f, -0.176f },
+            { -0.16f, -0.155f }, { -0.208f, -0.092f } });
+        extrude (bridge, n, a, f, kBody, top, back, Body);
+        cyl (bridge - n * 0.225f + f * (0.5f * (top + back)), n * -1.0f, 0.005f, 0.008f, Chrome);   // strap buttons
+        cyl (bridge + n * 0.345f + a * 0.085f + f * (0.5f * (top + back)), norm (n + a * 0.5f), 0.005f, 0.008f, Chrome);
+        cyl (bridge - n * 0.12f - a * 0.172f + f * (0.5f * (top + back)), a * -1.0f, 0.009f, 0.006f, Chrome);   // the jack
+        static const std::vector<std::array<float, 2>> kGuard = smooth ({
+            { 0.212f, -0.034f }, { 0.212f, 0.034f }, { 0.17f, 0.07f }, { 0.1f, 0.085f }, { 0.02f, 0.075f }, { -0.03f, 0.035f },
+            { -0.06f, -0.04f }, { -0.1f, -0.1f }, { -0.06f, -0.135f }, { 0.03f, -0.128f }, { 0.1f, -0.114f }, { 0.17f, -0.1f },
+            { 0.205f, -0.07f } });
+        extrude (bridge, n, a, f, kGuard, top + 0.0015f, top, Guard);
         for (float d : { 0.045f, 0.13f, 0.21f })
             box (bridge + n * d + f * (top + 0.004f), n * 0.009f, a * 0.036f, f * 0.004f, Pickup);
         box (bridge + n * 0.005f + f * (top + 0.006f), n * 0.012f, a * 0.04f, f * 0.006f, Chrome);
@@ -564,7 +587,15 @@ private:
         {
             const float d0 = dEnd * (float) k / 8.0f, d1 = dEnd * (float) (k + 1) / 8.0f, dm = 0.5f * (d0 + d1);
             const V3 c = G.nut - n * dm;
-            box (c - f * 0.017f, n * (0.5f * (d1 - d0) + 0.0005f), a * (0.5f * stringSpan (dm) + 0.006f), f * 0.011f, Maple);
+            // the back of the neck: half an ellipse under the fingerboard (a neck you can hold, not a plank)
+            const float hw = 0.5f * stringSpan (dm) + 0.006f;
+            std::vector<std::array<float, 2>> prof;
+            for (int i = 0; i <= 10; ++i)
+            {
+                const float t = kPi * (float) i / 10.0f;
+                prof.push_back ({ hw * std::cos (t), -0.006f - (0.014f + 0.003f * dm / dEnd) * std::sin (t) });
+            }
+            extrude (c, a, f, n, prof, -(0.5f * (d1 - d0) + 0.0005f), 0.5f * (d1 - d0) + 0.0005f, Maple);
             box (c - f * 0.003f, n * (0.5f * (d1 - d0) + 0.0005f), a * (0.5f * stringSpan (dm) + 0.006f), f * 0.003f, Board);
         }
         for (int k = 1; k <= 22; ++k)
@@ -579,7 +610,13 @@ private:
             else cyl (world ({ d, 0.0f, 0.0f }), f, 0.0035f, 0.0004f, Guard);
         }
         box (G.nut + n * 0.002f + f * 0.002f, n * 0.002f, a * (0.5f * stringSpan (0) + 0.006f), f * 0.005f, Guard);
-        slab (G.nut + n * 0.09f + a * 0.012f, n, a, f, 0.095f, 0.036f, -0.006f, -0.022f, Maple);
+        // the headstock: six tuners in a line on one side
+        static const std::vector<std::array<float, 2>> kHead = smooth ({
+            { 0.0f, -0.024f }, { 0.0f, 0.026f }, { 0.03f, 0.045f }, { 0.09f, 0.058f }, { 0.16f, 0.065f }, { 0.195f, 0.056f },
+            { 0.202f, 0.032f }, { 0.186f, 0.012f }, { 0.15f, 0.0f }, { 0.1f, -0.012f }, { 0.05f, -0.024f } });
+        extrude (G.nut, n, a, f, kHead, -0.006f, -0.021f, Maple);
+        for (int s = 0; s < 6; ++s)   // saddles on the bridge, one per string
+            box (world ({ L + 0.006f + 0.0015f * (float) s, acrossOf ((float) s, L), 0.0f }) + f * 0.004f, n * 0.004f, a * 0.0032f, f * 0.0035f, Chrome);
         for (int s = 0; s < 6; ++s)
         {
             const V3 p = G.nut + n * (0.035f + 0.024f * (float) s) + a * 0.048f - f * 0.006f;
@@ -662,8 +699,45 @@ private:
         for (int i = 0; i < 4; ++i)
         {
             const auto& fd = kFingers[i];
+            // each bone narrows in the middle and swells at its joints, the way a finger does
             const float r[4] { fd.r0, fd.r0 * 0.94f, fd.r1 * 1.02f, fd.r1 };
-            for (int k = 0; k < 3; ++k) capsule (w[i][k], w[i][k + 1], r[k], r[k + 1], Skin, 10);
+            for (int k = 0; k < 3; ++k)
+            {
+                const V3 a = w[i][k], b = w[i][k + 1], mid = (a + b) * 0.5f;
+                capsule (a, mid, r[k], 0.5f * (r[k] + r[k + 1]) * 0.93f, Skin, 10);
+                capsule (mid, b, 0.5f * (r[k] + r[k + 1]) * 0.93f, r[k + 1], Skin, 10);
+            }
+            // the joints: a small dome for the big knuckle, crease lines across the back of the finger joints
+            // (a shade darker than skin, so they read in flat colour)
+            const V3 meta = norm (w[i][0] - wrist);
+            for (int k = 0; k <= 2; ++k)
+            {
+                const V3 dirA = k == 0 ? meta : norm (w[i][k] - w[i][k - 1]), dirB = norm (w[i][k + 1] - w[i][k]);
+                V3 back = dirA - dirB;   // the outside of the bend
+                if (len (back) < 1e-3f) back = cross (dirB, G.a);
+                back = norm (back - dirB * dot (back, dirB));
+                const V3 side = norm (cross (dirB, back));
+                const float rj = k == 0 ? fd.r0 * 1.05f : r[k];
+                const V3 c = w[i][k] + back * (rj * 0.93f);
+                if (k == 0) capsule (c - side * (rj * 0.35f), c + side * (rj * 0.35f), rj * 0.22f, rj * 0.22f, Knuckle, 6);
+                else
+                    for (float off : { -0.16f, 0.16f })   // two creases either side of the joint
+                    {
+                        const V3 cc = w[i][k] + back * (rj * 0.97f) + (dirA + dirB) * (rj * off);
+                        capsule (cc - side * (rj * 0.5f), cc + side * (rj * 0.5f), rj * 0.06f, rj * 0.06f, Knuckle, 5);
+                    }
+            }
+            {   // the nail: a thin oval flush on the back of the last bone, near its tip
+                const V3 dist = norm (w[i][3] - w[i][2]);
+                const V3 dirA = norm (w[i][2] - w[i][1]);
+                V3 back = dirA - dist;
+                if (len (back) < 1e-3f) back = cross (dist, G.a);
+                back = norm (back - dist * dot (back, dist));
+                const V3 side = norm (cross (dist, back));
+                const V3 c = w[i][3] - dist * (fd.l[2] * 0.3f) + back * (fd.r1 * 0.86f);
+                slab (c, dist, side, back, fd.l[2] * 0.3f, fd.r1 * 0.62f, fd.r1 * 0.12f, 0.0f, Nail, 14);
+            }
+            // the bone in the back of the hand, from the wrist to this knuckle
             capsule (wrist + (w[i][0] - wrist) * 0.15f, w[i][0] - (w[i][0] - wrist) * 0.05f, 0.016f, fd.r0 * 1.15f, Skin, 10);
             kc = kc + w[i][0] * 0.25f;
         }
@@ -711,6 +785,8 @@ private:
         add ("dark", { 0.06f, 0.05f, 0.05f });
         add ("shoe", { 0.02f, 0.02f, 0.02f });
         add ("sole", { 0.75f, 0.73f, 0.68f });
+        add ("nail", { 0.86f, 0.62f, 0.55f });
+        add ("knuckle", { 0.55f, 0.31f, 0.2f });   // a shade darker than skin: the joints read without outlines
     }
     void addVertex (V3 p, V3 nn) { m.pos.push_back (p); m.nrm.push_back (norm (nn)); }
     void addTri (int i0, int i1, int i2, int mat)
@@ -741,6 +817,52 @@ private:
             addTri (base + i0, b2 + i0, b2 + i1, mat);
             addTri (base + i0, b2 + i1, base + i1, mat);
         }
+    }
+    // a flat shape cut out of a plank: outline (u, v) around o (any shape the middle of its points can see all of),
+    // between offsets top and bottom along w
+    void extrude (V3 o, V3 u, V3 v, V3 w, const std::vector<std::array<float, 2>>& pts, float top, float bottom, int mat)
+    {
+        const int n = (int) pts.size();
+        if (n < 3) return;
+        float cu = 0.0f, cv = 0.0f;
+        for (const auto& p : pts) { cu += p[0] / (float) n; cv += p[1] / (float) n; }
+        const int base = (int) m.pos.size();
+        for (float off : { top, bottom })
+        {
+            addVertex (o + u * cu + v * cv + w * off, w);
+            for (const auto& p : pts) addVertex (o + u * p[0] + v * p[1] + w * off, w);
+        }
+        const int b2 = base + n + 1;
+        for (int i = 0; i < n; ++i)
+        {
+            const int i0 = 1 + i, i1 = 1 + (i + 1) % n;
+            addTri (base, base + i0, base + i1, mat);
+            addTri (b2, b2 + i1, b2 + i0, mat);
+            addTri (base + i0, b2 + i0, b2 + i1, mat);
+            addTri (base + i0, b2 + i1, base + i1, mat);
+        }
+    }
+    // a closed outline through its points, rounded (Catmull-Rom, 4 steps a side)
+    static std::vector<std::array<float, 2>> smooth (const std::vector<std::array<float, 2>>& c)
+    {
+        std::vector<std::array<float, 2>> out;
+        const int n = (int) c.size();
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& p0 = c[(size_t) ((i + n - 1) % n)]; const auto& p1 = c[(size_t) i];
+            const auto& p2 = c[(size_t) ((i + 1) % n)]; const auto& p3 = c[(size_t) ((i + 2) % n)];
+            for (int k = 0; k < 4; ++k)
+            {
+                const float t = (float) k / 4.0f, t2 = t * t, t3 = t2 * t;
+                std::array<float, 2> q {};
+                for (int d = 0; d < 2; ++d)
+                    q[(size_t) d] = 0.5f * (2.0f * p1[(size_t) d] + (p2[(size_t) d] - p0[(size_t) d]) * t
+                                           + (2.0f * p0[(size_t) d] - 5.0f * p1[(size_t) d] + 4.0f * p2[(size_t) d] - p3[(size_t) d]) * t2
+                                           + (3.0f * p1[(size_t) d] - p0[(size_t) d] - 3.0f * p2[(size_t) d] + p3[(size_t) d]) * t3);
+                out.push_back (q);
+            }
+        }
+        return out;
     }
     void cyl (V3 c, V3 ax, float r, float h, int mat)
     {

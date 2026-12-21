@@ -12,6 +12,7 @@ inline constexpr Pack kPacks[] {
     { "frankensnare", "Frankensnare (snare collection)", "CC0 1.0", 11, "Sixteen snares from 10\" to 22\"", 20 },
     { "swirly", "Swirly (Karoryfer)", "CC0 1.0", 42, "Punk / indie kit played with brushes; marching and cajon kicks, five toms, djembe, darbouka, bongos", 126 },
     { "gogodze", "Gogodze Phu II (Karoryfer)", "CC0 1.0", 7, "Small kit through seven mics, from close to lo-fi rooms", 18 },
+    { "vcsl", "VCSL percussion (cowbells, tambourines)", "CC0 1.0", 1, "Cowbells and tambourines (open, muted, bright, dark; several takes each)", 0 },
 };
 
 inline constexpr CatPiece kCatalog[] {
@@ -122,5 +123,13 @@ inline constexpr CatPiece kCatalog[] {
     { "gogodze", "tomhi", "high tom", "tom" },
     { "gogodze", "tommid", "mid tom", "tom" },
     { "gogodze", "tomlo", "floor tom", "tom" },
+    { "vcsl", "cowbell1", "cowbell, open", "cowbell" },
+    { "vcsl", "cowbell2", "cowbell 2, higher", "cowbell" },
+    { "vcsl", "cowbellmuted", "cowbell, muted", "cowbell" },
+    { "vcsl", "tamb1", "tambourine, hit", "tambourine" },
+    { "vcsl", "tamb2", "tambourine 2, hit", "tambourine" },
+    { "vcsl", "tamb3", "tambourine, bright (8 takes)", "tambourine" },
+    { "vcsl", "tamb4", "tambourine, dark", "tambourine" },
+    { "vcsl", "tambupdown", "tambourine, down and up strokes", "tambourine" },
 };
 } // namespace realkits

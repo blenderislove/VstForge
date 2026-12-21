@@ -1429,9 +1429,18 @@ void PercForgeProcessor::buildKit (const realkits::KitChoice& choice, juce::uint
         for (int s = 0; s < realkits::kNumSlots; ++s)
             if (((slotMask >> s) & 1u) && choice[(size_t) s].isNotEmpty())
                 packs.addIfNotAlreadyThere (folderPack (choice[(size_t) s].upToFirstOccurrenceOf ("/", false, false)));
+        // a pack that can't be had (offline, not on the server yet) leaves its slots on the generated sound
+        // instead of stopping the whole kit
+        juce::StringArray missingPacks;
         for (const auto& id : packs)
             if (! installPack (t, id))
-                return;
+            {
+                if (t.threadShouldExit())
+                    return;
+                missingPacks.add (packDisplayName (id));
+            }
+        if (missingPacks.size() == packs.size() && ! packs.isEmpty())
+            return;   // nothing came: keep the failure message
 
         // 2. decode the hits of each chosen piece
         auto kit = std::make_unique<LoadedKit>();
@@ -1577,7 +1586,9 @@ void PercForgeProcessor::buildKit (const realkits::KitChoice& choice, juce::uint
             pendingKit = std::move (kit);
         }
         setKitStatus (realkits::Stage::done, "Kit ready: real drums on " + juce::String (padCount) + " pads"
-                                             + (error.isNotEmpty() ? " (some files could not be read)" : ""));
+                                             + (error.isNotEmpty() ? " (some files could not be read)" : "")
+                                             + (missingPacks.isEmpty() ? "" : "; generated sound for " + missingPacks.joinIntoString (", ")
+                                                                                 + " (could not download)"));
     });
 }
 

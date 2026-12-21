@@ -35,6 +35,14 @@ The look matches VoxChain and MasterForge. Put a picture in [`art/`](art) and re
 **Glide** on the bass: above 0 it plays one note at a time. Play a new key while holding one and it slides there;
 let go and it slides back to the key still held (Acid Slide and Growl Bass use it).
 
+## CHORDS: chord progressions
+
+Press **CHORDS** for about 240 progressions in 20 styles (pop, rock, jazz, soul, gospel, blues, film...). Pick a key and
+a rhythm, press **Play** (in time with the song), or drag the MIDI onto a track; the chords come with smooth voicings
+that move as little as possible from one chord to the next.
+
+![CHORDS panel](../docs/screenshots/synthforge-chords.jpg)
+
 ## Your Samples (your own recordings)
 
 Pick **Your Samples** in the library, then **Load samples...** on the instrument plate and choose a folder of audio
@@ -55,10 +63,10 @@ folder, not the audio: keep the files where they are (if they move, the screen s
 ### The knobs of each instrument
 | Instrument | Knobs |
 |---|---|
-| Piano | Hardness (felt to hard hammer), Tone (lid closed to open), Decay, Detune (in tune to honky-tonk), Hammer noise, Width (low notes left, high right) |
+| Piano | Hardness (felt to hard hammer: brighter, and more so the harder you play), Tone (lid closed to open), Decay, Detune (in tune to honky-tonk), Hammer (the knock of the hammer and the damper's thud), Width (low notes left, high right). One to three strings a key, stretched partials, a quick first decay then a long ring; the top keys have no dampers |
 | Organ | Low / Body / Top (drawbar groups), Percussion, Drive, Rotor (off, slow, fast above 60 %) |
 | Strings | Brightness, Ensemble (section spread), Vibrato, Bow noise, Octave (cellos underneath), Width |
-| Choir | Vowel (Ooh > Oh > Aah > Eh > Ee), Breath, Ensemble, Vibrato, Brightness, Width. Six singers a note, each coming in a little early or late, sliding into the pitch, with its own wobble and late vibrato; notes open from "mm" into the vowel |
+| Choir | Vowel (Ooh > Oh > Aah > Eh > Ee), Breath, Ensemble, Vibrato, Brightness, Width. Six singers a note, each with its own voice (vocal cords + the vowel shaped by real bass/tenor/alto/soprano formants, by the note), coming in a little early or late, swelling in, sliding into the pitch, with its own drift and late vibrato |
 | Bass | Tone, Envelope (finger-played to synth squelch), Decay, Sub (an octave below), Drive, Glide |
 | Pad | Brightness, Motion (slow drifting of tone and pulse width), Detune, Air (breathy noise), Sweep (the filter opens slowly after each note), Width |
 

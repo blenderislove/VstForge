@@ -1876,8 +1876,7 @@ private:
                 // where it was becomes a dot to go back to
                 if (std::abs (dragFrom.x - gen.variation) + std::abs (dragFrom.y - gen.loud) > 0.04f)
                 {
-                    mapPad.trail.push_back (dragFrom);
-                    if (mapPad.trail.size() > 6) mapPad.trail.erase (mapPad.trail.begin());
+                    mapPad.remember (dragFrom);
                 }
             }
             characterChanged (done);

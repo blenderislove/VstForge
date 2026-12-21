@@ -29,14 +29,14 @@ and shares Windows builds made by GitHub Actions. Keep explanations to the user 
   `tests/kit3dtest.cpp`) into a cached image; zones are projected rings on each part's head; pads with no part = buttons
   under the kit; `Drummer.h` = the drummer who plays every hit (procedural figure + IK, plain C++; sits ~13 degrees back on two glutes
   on a flat cushion (`cylinder`), elbows swing out until the upper arm clears the chest, head on a visible neck (chest capsule kept below it) with jaw/nose/ears, big plain white eyeballs, thick eyebrows, a droopy moustache and a tuft under the lip; hair = 36 Verlet locks of 10 points (to the waist; each drawn as one tapered tube, `strand()`) over the whole scalp (`hair()`, crown 8 / upper ring 15 / low ring 13, parted away from the face, each point kept its own thickness off the cap, skull and face (`keepOffHead`), gravity + own shape (weaker toward the ends) + kept out of
-  head/shoulders/back (torso capsule); keeps `update` drawing up to 6 s after the last hit while it swings); drawn into the kit
+  head/shoulders/back (torso capsule); keeps `update` drawing up to 6 s after the last hit while it swings); the hair steps last in `pose` (after arms/legs) and is kept out of torso, shoulders, both arms and hips (`hairInBody` test); knees turn about the hip-ankle line out of the snare/tom shells (`legObstacles`, `kneeTurn`, `legOverlap` test); drawn into the kit
   image with its depth, `tests/drummertest.cpp`; shown/hidden is the state property `showDrummer`; double kick: fast kick runs alternate feet, the left foot hops back to the hi-hat after 0.45 s or at once for a hat-pedal stroke, foot technique per stroke
   (`FootTech.h`: heel up / heel down / heel-toe slide / swivel from this foot's stroke gaps, `kSwivelGap` etc.; the drummer reads it
   as kicks come (`footStroke`): heel lift, slide up the board, swivel = heel turning around the ball of the foot (`yaw`);
   `classifyKicks` does the same for a whole groove, GroovesView marks it on the kick lane (sw / sl / hd, dot = left foot)), `expectKicks` = upcoming kicks from the Grooves preview so a run starts on its first kick); kit looks: `DrumKitView::setLook(key)` (key from the editor's `kitLookKey()`: the matching starting kit's name, else the
   kick's pack, else the built-in kit's category) recolours the view's own copy of the model (`model`, from `baseMesh()`:
   materials Base = shell, Skin.-tama = heads, cymbals, Material = hardware) and lifts the cymbals (not the hi-hat) with
-  their stands stretched (`Mesh::transformObject` + `updateBounds`, then `aimDrummer`); "Multicam" = 4 fixed close-ups (`Drummer::closeUps`), state prop `kitMulticam`; drawn in flat colours (`render(..., unlit = true)`, no light or shading, no button); each cymbal gets its own shade of the cymbal colour (`setLook`, hash of its name); a "Play groove" button on the kit (`onPlay` -> `GroovesView::togglePlay`); "Names" / "Highlights" toggles (`setOverlays`, state props `kitNames` / `kitHits`; hover outline stays); the drummer feels it (`Drummer::feel`: energy from recent hits, a damped head spring kicked by kicks/loud backbeats = nod..headbang (`headBang`), a full-energy double-kick run spins the head round once per two beats (`headSpin`), the head drawn in its own frame `P.headUp`, mouth opens with energy, a stick twirl when it fits before that hand's next stroke (`Hand::gap`, `twirls`); tested in drummertest "feel")). `RealKits.h` (downloadable packs, kit builder slots ->
+  their stands stretched (`Mesh::transformObject` + `updateBounds`, then `aimDrummer`); "Multicam" = 4 fixed close-ups (`Drummer::closeUps`), state prop `kitMulticam`; drawn in flat colours (`render(..., unlit = true)`, no light or shading, no button); hit parts move like a cartoon (`KitMotion.h`, plain C++: damped springs per part, a hit adds speed; cymbals rock + wobble about the disk centre, near edge down first, hat a little, cowbell/tambourine shake from their top, drums squash and bounce; `still` = kit without them goes into the cached image, `layer` + the drummer are drawn together each frame only in the boxes that moved (`renderLayer`, `View::layer`); tested in drummertest "motion"); each cymbal gets its own shade of the cymbal colour (`setLook`, hash of its name); a "Play groove" button on the kit (`onPlay` -> `GroovesView::togglePlay`); "Names" / "Highlights" toggles (`setOverlays`, state props `kitNames` / `kitHits`; hover outline stays); the drummer feels it (`Drummer::feel`: energy from recent hits, a damped head spring kicked by kicks/loud backbeats = nod..headbang (`headBang`), a full-energy double-kick run spins the head round once per two beats (`headSpin`), the head drawn in its own frame `P.headUp`, mouth opens with energy, a stick twirl when it fits before that hand's next stroke (`Hand::gap`, `twirls`); tested in drummertest "feel")). `RealKits.h` (downloadable packs, kit builder slots ->
   pads, starting kits), `PackCatalog.h` (generated by `tools/make_catalog.py` from built packs: don't edit),
   `KitBuilder.h` / `MixerView.h` (bus plugins: `HostedBus` in the processor = `perc::BusInsert`, after the bus EQ/comp;
   latency compensated by `engine.busDelay`/`sendDelay` in `updateLatency()`; state child `BUSPLUGS`; VST3 build only,
@@ -98,7 +98,7 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   outside git by `tools/make_packs.py` (FLAC), then `tools/pack_to_ogg.py SRC OUT --q 4` makes the Ogg Vorbis packs that
   ship (`rr_for`: hi-hat closed/pedal and ride bow keep up to 8 takes; the processor's `maxHits` loads 64 / 32 of them;
   ~3x smaller, same level: each hit's original `peak` is in pack.json -> `Sample::sourcePeak`, used for kit levelling;
-  re-run `make_catalog.py` on the Ogg dirs for the sizes) and live on the GitHub release `kits-2`, built and uploaded by
+  re-run `make_catalog.py` on the Ogg dirs for the sizes) and live on the GitHub release `kits-2` (pack `vcsl` = cowbells/tambourines from github.com/sgossner/VCSL, CC0, Lite only; a pack that fails to download leaves its slots on the generated sound, the rest of the kit still loads), built and uploaded by
   `.github/workflows/packs.yml` (the owner approved it; runs when `PercForge/tools/packs-release.txt` changes); the kit choice is saved under `KIT`. 32 pads: 0-15 = kit slots (`kNumBasePads`), 16-31 =
   articulations/extra pieces derived per kit (`extraPad()` in Sounds.h). Their params come after `glue` in the host order, "My sounds" (editor header, `showSoundsMenu`): the whole state (`getStateInformation`) saved as
   `<user app data>/PercForge/Sounds/<name>.pfsound`, loaded with `setStateInformation` + `selectPad`/`setPage`; `HardwareLook.h` (a copy of MasterForge's
@@ -128,12 +128,17 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
     chords (Chords.h on the ring 0.2 s and 0.55 s after a stroke; >= 3 notes = Chord, else NotChord = solo mode).
     `Fingering.h`: chord -> shape (E/A movable shapes per `Kind` + open chords, scored by the bass heard), note ->
     string/fret near the hand (`forNote`); both in the tuner's tuning (`fingering::Tuning`, top six strings: shapes
-    found in standard shifted by the high string, then `retune`; drop tunings = one-finger power chords). `Guitarist.h` (plain C++, renders with `common/Kit3D.h`): guitar frame
+    found in standard shifted by the high string, then `retune`; power chords = `forPower`: root on the heard bass, 6th/5th string, low frets;
+    with "Prefer power chords" (user setting `chordPower`) major/minor chords use it too). A fretboard strip under the
+    3D view shows what is pressed (`drawNeck`, shared with the CHORD panel); the view is opaque (background baked
+    into the frame); fps in the corner (`perc3d::FpsMeter` in common/Kit3D.h, also on PercForge's kit view). `Guitarist.h` (plain C++, renders with `common/Kit3D.h`): guitar frame
     (`frameAt`: leans with the body, neck raised for solos/energy), fretting hand solved per shape in guitar-local
     coords (3-bone fingers by grid search, barre, thumb behind the neck), blended 85 ms with a lift; pick strokes;
     the drummer's feel (energy, head spring, spin on fast chugging, mouth) + hair (keep in step with Drummer.h);
     windmill after an accented chord left ringing 0.7 s; `setCloseUp` drops the hair for the Hand camera. Drawn flat
-    with ink lines (depth jumps) in `PlayerView::render` (padded depth, banded threads: it runs every frame). `tests/guitartest.cpp` (+ `guitartest_player.inc`).
+    like the drum kit, no outlines (`PlayerView::render`); mouse: drag = turn, right/middle/shift drag = move, wheel =
+    zoom, double-click = reset (`viewYaw/viewPitch/viewZoom/viewPan`). Hand: knuckles ~2 cm apart (`kKnuckleGap`), joint creases
+    + nails (materials Nail, Knuckle); guitar body / guard / headstock are smoothed outlines (`extrude`, `smooth`). `tests/guitartest.cpp` (+ `guitartest_player.inc`).
   - `BoardLayout.h`: pedalboard geometry for any split tree (rows, cables, drop targets, scrolling). Plain C++.
   - `PedalGraphics.h`: drawing helpers (enclosures, skinned enclosures, knobs, cables, footswitch).
   - `PedalFace.h`: what each pedal shows and where (every control on the pedal: big knobs, minis, toggles, selectors),
@@ -151,7 +156,13 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   - `Models.h`: `ModelId` (Piano, Organ, Strings, Choir, Bass, Pad) and `kModels` (each model's 6 knob names + defaults).
   - `Dsp.h`: oscillators (rotating sine, polyBLEP saw), SVF, one-pole, noise, `ScopedFlushDenormals`.
   - `Piano.h`, `Organ.h` (+ `OrganBus`: drive, rotating speaker), `Strings.h`, `Choir.h`, `Bass.h`, `Pad.h`: one voice
-    struct per model. Bass with Glide > 0 is mono (`Engine::mono()`, held-key stack, `BassVoice::glideTo`); the level
+    struct per model. Piano = modal: per partial (stretched, B by register) a fast "prompt" mode + one per string
+    (1/2/3 strings by register, detuned) = two-stage decay + beats; hammer corner fc rises with velocity/Hardness
+    (velocity -> brightness), strike-point comb, soundboard response `board()`, sigma = s0 + b3 f^2; knock = pulse +
+    felt noise through 8 body resonators; dead high modes dropped per block. `Voice::release(.., force)`: piano damper
+    (`damperSeconds`, keys >= 89 undamped, felt thud); all-notes-off / re-strike pass force. Choir = 6 singers, each a
+    Rosenberg glottal pulse (polyBLEP closure) + flow-gated breath into a 5-formant cascade (bass/tenor/alto/soprano
+    vowel tables by note, per-singer tract length), `tractPower` evens vowel loudness. Bass with Glide > 0 is mono (`Engine::mono()`, held-key stack, `BassVoice::glideTo`); the level
     and engine tests play basses as one note (C3), everything else as a chord. `Sampler.h` = Your Samples (model
     kSampler): `SampleSet::build` from RawSamples (note from file name, C4 = 60; same note = velocity layers; WAV loops
     or a crossfade loop; levelled on load), `SamplerVoice`; the processor reads files on a ThreadPool, swaps
@@ -163,10 +174,14 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
     "Kick (duck)" (`makeBuses`, off by default, not in AU/AAX) ducks the output), `PluginEditor.*`
     (plates over the artwork: first picture in `SynthForge/art/`, none = night sky). `HardwareLook.h` is a copy of
     MasterForge's (knobs, LED buttons, LCDs) plus one colour per instrument (`Colours::forModel`): keep them in step.
-  - `Progressions.h`: common chord progressions (degrees + qualities), voicings (close, smallest movement), rhythms,
+  - `Progressions.h`: ~240 chord progressions in 20 style `groups()`, written as Roman-numeral text in `entries()`
+    (parsed once: `bVII7`, `ii7b5`, `#ivo7`, `V_3` = slash bass, `IV_V` = key-degree bass, `:8` beats, `=2` default,
+    `!` = a form that keeps its bars); progIndex/progRhythm are saved: append progressions and rhythms only. `qualities()`
+    marks notes a voicing may drop (`?`). `voicings`: candidates per chord (E3..G5, root/5th may go, no low clusters,
+    spread) chosen for the whole loop by dynamic programming (least movement, top voice weighted); rhythms,
     `ProgressionPlayer` (audio thread, loops, releases held notes on stop; notes join the incoming MIDI in processBlock).
-    `ChordsPanel.h`: the CHORDS button's panel over the knob plates (preview, drag MIDI with chord-name markers; state
-    props `progIndex/progKey/progRhythm/progLength`). Tempo = host BPM, else 110.
+    `ChordsPanel.h`: the CHORDS button's panel over the knob plates (progressions in one sub-menu per group, preview,
+    drag MIDI with chord-name markers; state props `progIndex/progKey/progRhythm/progLength`). Tempo = host BPM, else 110.
   - `tests/`: `enginetest.cpp` (every model), `leveltest.cpp` (every sound at -23 dB), `progtest.cpp`, `render.cpp` (`run.sh --render`).
 - `MasterForge/Source`: `MasterParams.h` (parameter table `kSpecs` + enum `P`, presets; plain C++), `MasterEngine.h`
   (EQ, 3-band LR4 dynamics + width, 4x oversampled saturation/air, true-peak look-ahead limiter, BS.1770 loudness,
@@ -177,6 +192,8 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
 - `common/PluginSlot.h`: one hosted VST3 (load/unload, window, menu, save/restore as a `PLUGIN` state child, before/after
   choice, latency report via `onChange`); used by VoxChain and MasterForge (`plug`, the header's **+ Plug-in** button).
   Their CMakeLists have the directory-level JUCE_PLUGINHOST_VST3=1 too; LV2 builds refuse to host (`canHost`).
+- `tools/screenshots/` (`-DFORGE_SCREENSHOTS=ON`, targets `<Plugin>_Shot`): opens a plugin's editor in memory (no screen) and runs steps
+  `size:WxH click:TEXT wait:MS input:FILE.wav state:FILE shot:FILE.jpg` (audio runs on a thread); makes `docs/screenshots/`.
 - `reaper/`: `Keep odd/even notes in MIDI selection.lua`. (The old humanizer JSFX now lives inside PercForge.)
 
 ## Build / test

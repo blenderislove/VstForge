@@ -17,6 +17,7 @@
 // are drawn over it every frame, as outlines projected from the heads.
 // A drummer (Drummer.h, the "Drummer" button) plays every hit the plugin makes: only the box around them is drawn
 // again while they move (60 times a second, until they settle), into the kit using the kit image's depth.
+// What is hit moves like a cartoon (KitMotion.h): those parts are drawn with the drummer, the rest once.
 // "Multicam" splits the view into four fixed close-ups (Drummer::closeUps: feet, toms, snare, hi-hat), each with its
 // own kit image. A state property (kitMulticam).
 
@@ -25,6 +26,7 @@
 #include "DrumEngine.h"
 #include "Kit3D.h"
 #include "Drummer.h"
+#include "KitMotion.h"
 #include "PercModel.h"
 
 namespace kitview
@@ -77,6 +79,7 @@ public:
             if (! inModel (pad)) buttons.push_back ({ pad, {} });
 
         static_assert ((int) kitview::Hat == (int) perc3d::Drummer::Hat && (int) kitview::Other == (int) perc3d::Drummer::Other);
+        static_assert ((int) kitview::Cymbal == (int) perc3d::KitMotion::Cymbal && (int) kitview::Other == (int) perc3d::KitMotion::Other);
         aimDrummer();
         drummer.update (now());
         drummerButton.setClickingTogglesState (true);
@@ -128,9 +131,16 @@ public:
     // a pad sounded (from the editor's timer): the drummer plays it
     void strike (int pad, float velocity)
     {
-        if (! showDrummer) return;
-        drummer.strike (pad, velocity, now());
-        if (! isTimerRunning()) startTimerHz (60);
+        bool hit = false;
+        for (const auto& p : pieces)
+            if (p.zones && (p.spec.pad == pad || p.spec.pad2 == pad || p.spec.pad3 == pad) && motion.moves (p.obj))
+            {
+                if (! motion.moving()) motion.update (now());   // no jump: the springs start from now
+                motion.strike (p.obj, velocity, ++hitCount * 2654435761u);
+                hit = true;
+            }
+        if (showDrummer) drummer.strike (pad, velocity, now());
+        if ((hit || showDrummer) && ! isTimerRunning()) startTimerHz (60);
     }
     void setHatPedal (float v) { drummer.setHatPedal (v); }
     // the kicks coming up (seconds from now, sorted), from the Grooves preview
@@ -146,7 +156,7 @@ public:
         drummerButton.setToggleState (on, juce::dontSendNotification);
         if (on == showDrummer) return;
         showDrummer = on;
-        for (auto& v : views) v.drDirty = true;
+        for (auto& v : views) v.layerAll = true;
         if (on) { drummer.update (now()); startTimerHz (60); }
         repaint();
     }
@@ -208,11 +218,13 @@ public:
                 renderCache (v, px);
             if (! multicam) drawFloorShadow (g, v.cam);
             g.drawImage (v.cache, v.area.toFloat());
-            if (showDrummer)
+            if (v.layerAll || ! v.dirty.isEmpty())
             {
-                if (v.drDirty) renderDrummer (v);
-                if (v.drImage.isValid()) g.drawImage (v.drImage, v.drRect);
+                const bool animating = isTimerRunning();
+                renderLayer (v);
+                if (&v == &views.front() && animating && fps.tick (now())) repaint (fpsArea());
             }
+            if (v.layer.isValid()) g.drawImage (v.layer, v.area.toFloat());
             if (showHits) drawOverlays (g, v.cam);
             else if (hover >= 0) outline (g, v.cam, hover, juce::Colours::white.withAlpha (0.65f), 2.0f);   // still shows what a click plays
             if (multicam)
@@ -227,7 +239,15 @@ public:
         drawButtons (g);
         if (! multicam && showNames) drawLabels (g, views[0].cam);
         drawHoverName (g);
+        if (const float f = fps.fps (now()); f >= 0.5f && g.clipRegionIntersects (fpsArea()))   // while the drummer moves
+        {
+            g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+            g.setColour (juce::Colours::white.withAlpha (0.55f));
+            g.drawText (juce::String (juce::roundToInt (f)) + " fps", fpsArea(), juce::Justification::bottomLeft);
+        }
     }
+    juce::Rectangle<int> fpsArea() const { return { kitArea.getX() + 6, kitArea.getBottom() - 20, 64, 16 }; }
+    perc3d::FpsMeter fps;   // frames the drummer / the moving kit are drawn at
 
     void resized() override
     {
@@ -364,9 +384,12 @@ private:
         perc3d::Camera cacheCam;          // the camera of the kit image, in its pixels
         int cacheW = 0, cacheH = 0;
         float cacheDrawScale = 1.0f;
-        juce::Image drImage;
-        juce::Rectangle<float> drRect;
-        bool drDirty = true;
+        // what moves (the drummer, and the parts of the kit that were hit), over the kit image, same pixels
+        juce::Image layer;
+        bool layerAll = true;                    // draw all of it (new kit image, drummer shown / hidden)
+        std::vector<juce::Rectangle<int>> boxes; // where things moved last frame (kit image pixels)
+        juce::Rectangle<int> dirty;              // to draw again (kit image pixels), union of the boxes
+        std::vector<juce::Rectangle<int>> dirtyBoxes;
     };
     std::vector<View> views;
     std::array<perc3d::Drummer::Shot, 4> shots {};
@@ -382,6 +405,9 @@ private:
 
     perc3d::Camera cam;   // the free camera
     perc3d::Drummer drummer;
+    perc3d::KitMotion motion;   // the hit parts rocking / bouncing (cartoon)
+    perc3d::Mesh scene;         // what is drawn each frame: the moving parts + the drummer
+    unsigned hitCount = 0;
     juce::TextButton drummerButton { "Drummer" };
     bool showDrummer = true, expecting = false;
 
@@ -389,17 +415,75 @@ private:
 
     void timerCallback() override
     {
-        if (! showDrummer || ! drummer.update (now())) { stopTimer(); return; }
-        // only the drummer's box (where they were and where they are) needs drawing again, in each view
+        const double t = now();
+        const bool dr = showDrummer && drummer.update (t);
+        const bool wasMoving = motion.moving();
+        const bool kit = motion.update (t);
+        if (! dr && ! kit && ! wasMoving) { stopTimer(); repaint (fpsArea()); return; }   // still: the fps goes
+        // only where things were and where they are now needs drawing again, in each view
         for (auto& v : views)
         {
-            const auto before = v.drRect;
-            v.drDirty = true;
-            const auto box = drummerBox (v);
-            const auto area = before.isEmpty() ? box : box.getUnion (before);
-            if (! area.isEmpty())
-                repaint (area.getSmallestIntegerContainer().expanded (2).getIntersection (v.area));
+            std::vector<juce::Rectangle<int>> cur;
+            if (showDrummer)
+                if (auto b = drummerPixels (v); ! b.isEmpty()) cur.push_back (b);
+            for (int i = 0; i < motion.numParts(); ++i)
+                if (motion.partMoving (i))
+                    if (auto b = partPixels (v, i); ! b.isEmpty()) cur.push_back (b);
+            auto all = cur;
+            all.insert (all.end(), v.boxes.begin(), v.boxes.end());
+            v.boxes = std::move (cur);
+            for (auto& b : mergeBoxes (std::move (all)))
+            {
+                v.dirtyBoxes.push_back (b);
+                v.dirty = v.dirty.isEmpty() ? b : v.dirty.getUnion (b);
+                repaint (toComponent (v, b).expanded (2).getIntersection (v.area));
+            }
         }
+    }
+    // boxes that overlap a lot become one (fewer passes over the scene), the rest stay apart
+    static std::vector<juce::Rectangle<int>> mergeBoxes (std::vector<juce::Rectangle<int>> b)
+    {
+        for (bool merged = true; merged; )
+        {
+            merged = false;
+            for (size_t i = 0; i < b.size() && ! merged; ++i)
+                for (size_t j = i + 1; j < b.size() && ! merged; ++j)
+                {
+                    const auto u = b[i].getUnion (b[j]);
+                    const double area = (double) u.getWidth() * u.getHeight();
+                    const double sum = (double) b[i].getWidth() * b[i].getHeight() + (double) b[j].getWidth() * b[j].getHeight();
+                    if (area <= sum * 1.25 || b[i].intersects (b[j]))
+                    {
+                        b[i] = u;
+                        b.erase (b.begin() + (std::ptrdiff_t) j);
+                        merged = true;
+                    }
+                }
+        }
+        return b;
+    }
+    juce::Rectangle<int> toComponent (const View& v, juce::Rectangle<int> b) const
+    {
+        return juce::Rectangle<float> ((float) v.area.getX() + (float) b.getX() / v.cacheDrawScale,
+                                       (float) v.area.getY() + (float) b.getY() / v.cacheDrawScale,
+                                       (float) b.getWidth() / v.cacheDrawScale, (float) b.getHeight() / v.cacheDrawScale)
+                   .getSmallestIntegerContainer();
+    }
+    // a moving part's outline on screen (generous: its box grown by how far it swings), kit image pixels
+    juce::Rectangle<int> partPixels (const View& v, int part) const
+    {
+        perc3d::V3 lo, hi;
+        motion.partBounds (part, lo, hi);
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (int k = 0; k < 8; ++k)
+        {
+            const perc3d::V3 p { (k & 1) ? hi.x : lo.x, (k & 2) ? hi.y : lo.y, (k & 4) ? hi.z : lo.z };
+            float sx, sy;
+            if (! v.cacheCam.project (p, sx, sy)) return { 0, 0, v.cacheW, v.cacheH };   // behind the camera: all of it
+            x0 = juce::jmin (x0, sx); y0 = juce::jmin (y0, sy); x1 = juce::jmax (x1, sx); y1 = juce::jmax (y1, sy);
+        }
+        return juce::Rectangle<int>::leftTopRightBottom ((int) x0 - 2, (int) y0 - 2, (int) x1 + 3, (int) y1 + 3)
+                   .getIntersection ({ 0, 0, v.cacheW, v.cacheH });
     }
 
     // the drummer's outline on screen, in the view's kit image pixels (empty if off screen)
@@ -418,30 +502,63 @@ private:
         return juce::Rectangle<int>::leftTopRightBottom ((int) x0 - 2, (int) y0 - 2, (int) x1 + 3, (int) y1 + 3)
                    .getIntersection ({ 0, 0, v.cacheW, v.cacheH });
     }
-    juce::Rectangle<float> drummerBox (const View& v) const
+    // draws the moving layer again where it changed (or all of it), into the view's layer image
+    void renderLayer (View& v)
     {
-        const auto b = drummerPixels (v).toFloat();
-        return { (float) v.area.getX() + b.getX() / v.cacheDrawScale, (float) v.area.getY() + b.getY() / v.cacheDrawScale,
-                 b.getWidth() / v.cacheDrawScale, b.getHeight() / v.cacheDrawScale };
-    }
-
-    void renderDrummer (View& v)
-    {
-        v.drDirty = false;
-        v.drImage = {};
-        v.drRect = {};
-        const auto b = drummerPixels (v);
-        if (b.isEmpty() || v.depth.empty()) return;
-        auto c = v.cacheCam;
-        c.cx -= (float) b.getX();
-        c.cy -= (float) b.getY();
-        const perc3d::DepthMap behind { v.depth.data(), v.cacheW, v.cacheH, b.getX(), b.getY() };
-        // four views are drawn every frame: one sample per pixel there
-        const int ss = multicam || dragging || (double) b.getWidth() * b.getHeight() * 4.0 > 1.5e6 ? 1 : 2;
+        if (v.cacheW <= 0 || v.depth.empty()) return;
+        if (! v.layer.isValid() || v.layer.getWidth() != v.cacheW || v.layer.getHeight() != v.cacheH)
+        {
+            v.layer = juce::Image (juce::Image::ARGB, v.cacheW, v.cacheH, true);
+            v.layerAll = true;
+        }
+        // the scene: the kit's moving parts as posed, plus the drummer
+        scene = motion.layer;
+        if (showDrummer)
+        {
+            const auto& d = drummer.mesh();
+            const int p0 = (int) scene.pos.size(), n0 = (int) scene.nrm.size(), m0 = (int) scene.mats.size();
+            scene.pos.insert (scene.pos.end(), d.pos.begin(), d.pos.end());
+            scene.nrm.insert (scene.nrm.end(), d.nrm.begin(), d.nrm.end());
+            scene.mats.insert (scene.mats.end(), d.mats.begin(), d.mats.end());
+            scene.tris.reserve (scene.tris.size() + d.tris.size());
+            for (auto t : d.tris)
+            {
+                for (int k = 0; k < 3; ++k) { t.v[k] += p0; if (t.n[k] >= 0) t.n[k] += n0; }
+                t.mat += m0;
+                t.obj = 0;
+                scene.tris.push_back (t);
+            }
+        }
+        std::vector<juce::Rectangle<int>> boxes;
+        if (v.layerAll) boxes.push_back ({ 0, 0, v.cacheW, v.cacheH });
+        else boxes = v.dirtyBoxes;
+        v.layerAll = false;
+        v.dirty = {};
+        v.dirtyBoxes.clear();
         std::vector<std::uint32_t> pixels;
-        perc3d::render (drummer.mesh(), c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind, true);   // flat colours: no light, no shading
-        v.drImage = toImage (pixels, b.getWidth(), b.getHeight());
-        v.drRect = drummerBox (v);
+        for (auto b : boxes)
+        {
+            b = b.getIntersection ({ 0, 0, v.cacheW, v.cacheH });
+            if (b.isEmpty()) continue;
+            auto c = v.cacheCam;
+            c.cx -= (float) b.getX();
+            c.cy -= (float) b.getY();
+            const perc3d::DepthMap behind { v.depth.data(), v.cacheW, v.cacheH, b.getX(), b.getY() };
+            // four views are drawn every frame: one sample per pixel there
+            const int ss = multicam || dragging || (double) b.getWidth() * b.getHeight() * 4.0 > 1.5e6 ? 1 : 2;
+            perc3d::render (scene, c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind, true);   // flat colours: no light, no shading
+            juce::Image::BitmapData bd (v.layer, b.getX(), b.getY(), b.getWidth(), b.getHeight(), juce::Image::BitmapData::writeOnly);
+            for (int y = 0; y < b.getHeight(); ++y)
+            {
+                auto* line = bd.getLinePointer (y);
+                for (int x = 0; x < b.getWidth(); ++x)
+                {
+                    const auto px = pixels[(size_t) y * (size_t) b.getWidth() + (size_t) x];
+                    reinterpret_cast<juce::PixelARGB*> (line + x * bd.pixelStride)
+                        ->setARGB ((juce::uint8) (px >> 24), (juce::uint8) (px >> 16), (juce::uint8) (px >> 8), (juce::uint8) px);
+                }
+            }
+        }
     }
 
     static juce::Image toImage (const std::vector<std::uint32_t>& pixels, int w, int h)
@@ -474,6 +591,12 @@ private:
                 drummer.aim (m.objs[(size_t) p.obj], (perc3d::Drummer::PieceKind) p.spec.kind, p.spec.pad, p.spec.pad2, p.spec.pad3);
         }
         drummer.aimFeet (5, 20, 29);
+        // the parts that move when hit: every piece you play (not the second skin of a hi-hat / stack)
+        std::vector<perc3d::KitMotion::PartSpec> parts;
+        for (const auto& p : pieces)
+            if (p.zones) parts.push_back ({ p.obj, (int) p.spec.kind });
+        motion.setup (m, parts, drummer.seatPoint());
+        for (auto& v : views) v.layerAll = true;
     }
 
 public:
@@ -652,6 +775,7 @@ private:
     // ================================================================== hit testing
     struct Hit { int pad = -1; float velocity = 0.0f; };
 
+    static float cymbalVel (float r) { return 0.7f + 0.25f * juce::jlimit (0.0f, 1.0f, r); }   // 0.7 at the middle .. 0.95 at the edge
     static float radial (float d) { return (1.0f + 126.0f * std::pow (1.0f - juce::jlimit (0.0f, 1.0f, d), 0.7f)) / 127.0f; }
 
     // where p lies on a piece's head: distance from the middle and height above the head, in head radii,
@@ -698,12 +822,14 @@ private:
                 if (at.r < 0.86f && onTop)    return { s.pad, radial (at.r / 0.86f) };
                 if (at.r <= 1.15f && nearTop) return { s.pad2, 0.9f };
                 return { s.pad, 0.55f };
-            case Hat:    return { at.r < 0.4f ? s.pad : at.r < 0.72f ? s.pad2 : s.pad3, radial (at.r) };
+            // cymbals are played out toward the edge, and louder there (the drum heads' "softer away from the middle"
+            // made most of a cymbal near silent)
+            case Hat:    return { at.r < 0.4f ? s.pad : at.r < 0.72f ? s.pad2 : s.pad3, cymbalVel (at.r) };
             case Ride:
-                if (at.r <= 0.22f) return { s.pad2, radial (at.r / 0.22f) };
-                if (at.r <= 0.8f)  return { s.pad, radial (at.r) };
+                if (at.r <= 0.22f) return { s.pad2, 0.85f };
+                if (at.r <= 0.8f)  return { s.pad, cymbalVel (at.r) };
                 return { s.pad3, 0.9f };
-            case Cymbal: return alt && s.pad2 >= 0 ? Hit { s.pad2, 0.6f } : Hit { s.pad, radial (at.r) };
+            case Cymbal: return alt && s.pad2 >= 0 ? Hit { s.pad2, 0.6f } : Hit { s.pad, cymbalVel (at.r) };
             case Other:  return { s.pad, 0.85f };
         }
         return {};
@@ -729,12 +855,13 @@ private:
         c.cx = (c.cx - (float) area.getX()) * drawScale;
         c.cy = (c.cy - (float) area.getY()) * drawScale;
         std::vector<std::uint32_t> pixels;
-        perc3d::render (mesh(), c, rw, rh, ss, pixels, &v.depth, nullptr, true);
+        perc3d::render (motion.still, c, rw, rh, ss, pixels, &v.depth, nullptr, true);   // the moving parts: renderLayer
         v.cacheCam = c;
         v.cacheW = rw;
         v.cacheH = rh;
         v.cacheDrawScale = drawScale;
-        v.drDirty = true;
+        v.layerAll = true;
+        v.boxes.clear();
 
         const auto img = toImage (pixels, rw, rh);
         v.cache = (rw == w && rh == h) ? img : img.rescaled (w, h, juce::Graphics::mediumResamplingQuality);

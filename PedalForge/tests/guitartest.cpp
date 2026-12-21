@@ -85,6 +85,12 @@ int main()
         is (forChord (0, pcsOf ({ 0, 4, 7 }), 48), "x 3 2 0 1 0", "standard unchanged: open C");
         is (forChord (0, pcsOf ({ 0, 4, 7 }), 48, S7), "x 3 2 0 1 0", "7-string: its top six play like standard");
         is (forNote (36, 1, 0, C), "0 x x x x x", "C standard: low C = the open low string");
+        // preferring power chords: the grip on the very bass heard, low on the neck (5th string fret 7, not 6th fret 12)
+        is (forChord (0, pcsOf ({ 0, 4, 7 }), 48, C, true), "x 7 9 9 x x", "C standard, power preferred: C (bass C3) = 5th string fret 7");
+        is (forChord (0, pcsOf ({ 0, 4, 7 }), 36, C, true), "0 2 2 x x x", "C standard, power preferred: C (bass C2) = open power chord");
+        is (forChord (7, pcsOf ({ 7, 11, 2 }), 43, Tuning(), true), "3 5 5 x x x", "standard, power preferred: G (bass G2) = power chord at 3");
+        is (forChord (2, pcsOf ({ 2, 9 }), 50, Tuning()), "x 5 7 7 x x", "standard: D5 (bass D3) = 5th string fret 5");
+        is (forChord (0, pcsOf ({ 0, 4, 7, 10 }), 48, C, true), frets (forChord (0, pcsOf ({ 0, 4, 7, 10 }), 48, C)).c_str(), "power preferred: a 7th chord keeps its shape");
     }
     {
         // A minor pentatonic up from the 5th fret: the hand stays in position

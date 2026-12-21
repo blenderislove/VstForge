@@ -27,10 +27,10 @@ inline const std::vector<Pack>& packs()
     static const std::vector<Pack> p {
         { "Essentials", {
             //  name                model     knobs (see kModels for names)                attack release space  trim
-            { "Grand Piano",       kPiano,   { 0.50f, 0.65f, 0.55f, 0.12f, 0.35f, 0.60f }, 0.00f, 0.25f, 0.25f,  0.1f },
-            { "Bright Pop Piano",  kPiano,   { 0.80f, 0.95f, 0.45f, 0.15f, 0.45f, 0.70f }, 0.00f, 0.20f, 0.20f,  1.2f },
-            { "Soft Felt Piano",   kPiano,   { 0.10f, 0.25f, 0.65f, 0.08f, 0.15f, 0.50f }, 0.00f, 0.35f, 0.35f, -0.9f },
-            { "Honky-Tonk",        kPiano,   { 0.70f, 0.80f, 0.40f, 0.85f, 0.50f, 0.50f }, 0.00f, 0.20f, 0.15f,  1.5f },
+            { "Grand Piano",       kPiano,   { 0.50f, 0.65f, 0.55f, 0.12f, 0.35f, 0.60f }, 0.00f, 0.25f, 0.25f, -0.4f },
+            { "Bright Pop Piano",  kPiano,   { 0.80f, 0.95f, 0.45f, 0.15f, 0.45f, 0.70f }, 0.00f, 0.20f, 0.20f,  1.8f },
+            { "Soft Felt Piano",   kPiano,   { 0.10f, 0.25f, 0.65f, 0.08f, 0.15f, 0.50f }, 0.00f, 0.35f, 0.35f, -2.2f },
+            { "Honky-Tonk",        kPiano,   { 0.70f, 0.80f, 0.40f, 0.85f, 0.50f, 0.50f }, 0.00f, 0.20f, 0.15f,  4.3f },
 
             { "Rock Organ",        kOrgan,   { 0.80f, 1.00f, 0.60f, 0.00f, 0.55f, 0.70f }, 0.00f, 0.10f, 0.15f, -0.1f },
             { "Jazz Organ",        kOrgan,   { 0.70f, 0.90f, 0.00f, 0.70f, 0.10f, 0.40f }, 0.00f, 0.08f, 0.15f, -0.2f },
@@ -42,10 +42,10 @@ inline const std::vector<Pack>& packs()
             { "Chamber Strings",   kStrings, { 0.65f, 0.25f, 0.45f, 0.55f, 0.00f, 0.50f }, 0.35f, 0.35f, 0.30f, -0.1f },
             { "Synth Strings",     kStrings, { 0.75f, 0.90f, 0.00f, 0.00f, 0.50f, 1.00f }, 0.45f, 0.50f, 0.45f, -0.8f },
 
-            { "Choir Aahs",        kChoir,   { 0.50f, 0.20f, 0.60f, 0.35f, 0.50f, 0.75f }, 0.45f, 0.50f, 0.50f, -1.2f },
-            { "Choir Oohs",        kChoir,   { 0.00f, 0.15f, 0.60f, 0.30f, 0.35f, 0.75f }, 0.50f, 0.55f, 0.55f, -0.7f },
-            { "Dark Choir",        kChoir,   { 0.20f, 0.30f, 0.75f, 0.25f, 0.20f, 0.80f }, 0.55f, 0.60f, 0.60f,  0.6f },
-            { "Airy Voices",       kChoir,   { 0.75f, 0.60f, 0.50f, 0.20f, 0.70f, 1.00f }, 0.55f, 0.60f, 0.55f,  1.1f },
+            { "Choir Aahs",        kChoir,   { 0.50f, 0.20f, 0.60f, 0.35f, 0.50f, 0.75f }, 0.45f, 0.50f, 0.50f, -1.0f },
+            { "Choir Oohs",        kChoir,   { 0.00f, 0.15f, 0.60f, 0.30f, 0.35f, 0.75f }, 0.50f, 0.55f, 0.55f,  1.2f },
+            { "Dark Choir",        kChoir,   { 0.20f, 0.30f, 0.75f, 0.25f, 0.20f, 0.80f }, 0.55f, 0.60f, 0.60f,  0.7f },
+            { "Airy Voices",       kChoir,   { 0.75f, 0.60f, 0.50f, 0.20f, 0.70f, 1.00f }, 0.55f, 0.60f, 0.55f,  3.0f },
         } },
         { "Bass & Pads", {
             // Bass knobs: Tone, Envelope, Decay, Sub, Drive, Glide (above 0 = one note at a time, sliding)

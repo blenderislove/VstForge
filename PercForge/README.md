@@ -141,6 +141,7 @@ Open the **Build kit** page (top right). Click a starting kit, then swap any pie
     toms, broken crash, cracked splash, china, cowbell, and djembe, darbouka and bongos (played from the tom slots).
     Full: close mics plus two ambience mics.
   - **Gogodze Phu II** (Karoryfer): a small kit heard through seven mics, from close to lo-fi rooms.
+  - **VCSL percussion** (Versilian, CC0): cowbells (open, higher, muted) and tambourines (bright, dark, up/down strokes).
 - **Lite or Full** (the SOUND switch on the Build kit page):
   - **Lite**: small downloads, every hit already mixed to stereo. Good for most songs.
   - **Full**: the mics kept apart: **close** mics, **overheads** and **room** (the room only where the library recorded

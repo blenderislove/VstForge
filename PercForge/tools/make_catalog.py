@@ -4,7 +4,7 @@ piece before its pack is downloaded.     python3 make_catalog.py PACKS_DIR [FULL
 FULL_PACKS_DIR holds the Full editions (make_packs.py --full): their sizes are listed, 0 = no Full edition."""
 import json, os, sys
 
-ORDER = ["virtuosity", "bigrusty", "unruly", "smdrums", "frankensnare", "swirly", "gogodze"]   # shown in this order
+ORDER = ["virtuosity", "bigrusty", "unruly", "smdrums", "frankensnare", "swirly", "gogodze", "vcsl"]   # shown in this order
 ABOUT = {
     "virtuosity": "Jazz club house kit, sticks; plus cowbell and tambourine",
     "bigrusty": "Huge 1980s rock kit: 24\" kick, four toms, crashes, china, stack",
@@ -13,6 +13,7 @@ ABOUT = {
     "frankensnare": "Sixteen snares from 10\" to 22\"",
     "swirly": "Punk / indie kit played with brushes; marching and cajon kicks, five toms, djembe, darbouka, bongos",
     "gogodze": "Small kit through seven mics, from close to lo-fi rooms",
+    "vcsl": "Cowbells and tambourines (open, muted, bright, dark; several takes each)",
 }
 d = sys.argv[1]
 full_dir = sys.argv[2] if len(sys.argv) > 2 else None
@@ -22,7 +23,7 @@ for pid in ORDER:
     pj = os.path.join(d, pid, "pack.json")
     if not os.path.exists(pj): continue
     meta = json.load(open(pj))
-    mb = round(os.path.getsize(os.path.join(d, f"PercForge-{pid}.zip")) / 1e6)
+    mb = max(1, round(os.path.getsize(os.path.join(d, f"PercForge-{pid}.zip")) / 1e6))
     fz = os.path.join(full_dir, f"PercForge-{pid}-full.zip") if full_dir else ""
     full_mb = round(os.path.getsize(fz) / 1e6) if fz and os.path.exists(fz) else 0
     packs.append(f'    {{ {c(pid)}, {c(meta["name"])}, {c(meta["licence"])}, {mb}, {c(ABOUT.get(pid, ""))}, {full_mb} }},')

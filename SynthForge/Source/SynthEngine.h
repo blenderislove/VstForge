@@ -22,7 +22,7 @@ constexpr int kChunk = 64;   // voices render in chunks of at most this many sam
 // Output level per model: measured with tests/leveltest.cpp so every instrument plays at about the same loudness
 inline float modelGain (int model)
 {
-    static const float g[kNumModels] { 1.57f, 0.79f, 1.05f, 0.52f, 0.53f, 0.2f, 1.0f };
+    static const float g[kNumModels] { 0.35f, 0.79f, 1.05f, 0.8f, 0.53f, 0.2f, 1.0f };
     return (model >= 0 && model < kNumModels) ? g[model] : 1.0f;
 }
 
@@ -65,10 +65,17 @@ struct Voice
         }
     }
 
-    void release (float releaseSec, float sr)
+    // force = stop it whatever it is (all notes off, a re-struck key), not just a key coming up
+    void release (float releaseSec, float sr, bool force = false)
     {
         released = true; sustained = false;
         attacking = false;   // let go during the attack: fade from here (still attacking, the two balanced out and the note hung on)
+        if (model == kPiano && ! force)
+        {
+            // the piano's damper: none on the top keys (they ring out on their own), slower on heavy bass strings
+            piano.release();
+            releaseSec = piano.damperSeconds (releaseSec);
+        }
         releaseCoef = t60Coef (releaseSec, sr);
     }
 
@@ -229,7 +236,7 @@ public:
         // the same key again: let the old note ring out underneath (like a re-struck piano string)
         for (auto& v : voices)
             if (v.active && v.note == note && ! v.released)
-                v.release (std::min (releaseSeconds (release), 0.6f), sr);
+                v.release (std::min (releaseSeconds (release), 0.6f), sr, true);
 
         auto& v = pickVoice();
         NoteStart s;
@@ -280,7 +287,7 @@ public:
         for (auto& v : voices)
         {
             if (hard) v.active = false;
-            else if (v.active) v.release (0.05f, sr);
+            else if (v.active) v.release (0.05f, sr, true);
         }
     }
 

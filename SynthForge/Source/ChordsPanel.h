@@ -11,13 +11,23 @@ public:
     explicit ChordsPanel (SynthForgeProcessor& p) : proc (p)
     {
         using namespace synth::prog;
+        // one sub-menu per style (item id = list index + 1, as saved in progIndex), major keys first
         const auto& all = progressions();
-        progBox.addSectionHeading ("Major keys");
-        for (size_t i = 0; i < all.size(); ++i)
-            if (! all[i].minor) progBox.addItem (juce::String (all[i].name) + "   (" + all[i].style + ")", (int) i + 1);
-        progBox.addSectionHeading ("Minor keys");
-        for (size_t i = 0; i < all.size(); ++i)
-            if (all[i].minor) progBox.addItem (juce::String (all[i].name) + "   (" + all[i].style + ")", (int) i + 1);
+        for (const auto& group : groups())
+        {
+            juce::PopupMenu sub;
+            int majors = 0, minors = 0;
+            for (const auto& p : all)
+                if (p.group == group) ++(p.minor ? minors : majors);
+            for (int minor = 0; minor < 2; ++minor)
+            {
+                if (majors > 0 && minors > 0) sub.addSectionHeader (minor ? "Minor keys" : "Major keys");
+                for (size_t i = 0; i < all.size(); ++i)
+                    if (all[i].group == group && all[i].minor == (minor == 1))
+                        sub.addItem ((int) i + 1, juce::String::fromUTF8 (all[i].name.c_str()) + "   (" + juce::String::fromUTF8 (all[i].style.c_str()) + ")");
+            }
+            if (majors + minors > 0) progBox.getRootMenu()->addSubMenu (juce::String::fromUTF8 (group.c_str()), sub);
+        }
         for (int k = 0; k < 12; ++k) keyBox.addItem (kNoteNames[k], k + 1);
         for (int r = 0; r < kNumRhythms; ++r) rhythmBox.addItem (kRhythmNames[r], r + 1);
         lengthBox.addItem ("Half a bar each", 1);
@@ -36,9 +46,9 @@ public:
             b->onChange = [this] { changed(); };
             addAndMakeVisible (b);
         }
-        progBox.setTooltip ("A chord progression: the Roman numerals are the chords' steps in the key");
+        progBox.setTooltip ("A chord progression, by style: the Roman numerals are the chords' steps in the key");
         keyBox.setTooltip ("The key (the first chord's root for most progressions)");
-        lengthBox.setTooltip ("How long each chord lasts");
+        lengthBox.setTooltip ("How long each chord lasts (blues forms and other song forms keep their bars)");
 
         playButton.setClickingTogglesState (true);
         playButton.setColour (juce::TextButton::buttonOnColourId, Colours::shared);
@@ -149,8 +159,8 @@ private:
     {
         using namespace synth::prog;
         const auto& p = current();
-        // the 12-bar blues keeps its bars: it is a form, not a loop of chords
-        const double sc = std::string (p.name) == "12-bar blues" ? 1.0 : scale();
+        // a form (12-bar blues ...) keeps its bars: it is not a loop of chords
+        const double sc = p.form ? 1.0 : scale();
         chords = chordsOf (p, key(), sc);
         const auto notes = notesOfScaled (p, sc);
         builtBpm = bpm();
@@ -197,7 +207,7 @@ private:
     {
         using namespace synth::prog;
         const auto& p = current();
-        const double sc = std::string (p.name) == "12-bar blues" ? 1.0 : scale();
+        const double sc = p.form ? 1.0 : scale();
         const auto notes = notesOfScaled (p, sc);
         constexpr int ppq = 960;
         juce::MidiMessageSequence ms;
