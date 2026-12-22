@@ -715,9 +715,9 @@ private:
             const V3 pole = norm (pole0 - ax * dot (pole0, ax));
             // the knee turns around the hip-ankle line (the leg's only free way) until thigh and shin clear the snare
             // and the toms: the smallest turn that works, starting from last frame's so it doesn't flicker
-            auto kneeAt = [&] (float a)
+            auto kneeAt = [&] (float ang)
             {
-                const V3 q = pole * std::cos (a) + cross (ax, pole) * std::sin (a);   // pole turned by a about ax
+                const V3 q = pole * std::cos (ang) + cross (ax, pole) * std::sin (ang);   // the pole turned by `ang` about ax
                 return P.hip[i] + ax * along + q * hgt;
             };
             auto inside = [&] (V3 k)
@@ -725,11 +725,11 @@ private:
                 float worst = 0.0f;
                 for (int seg = 0; seg < 2; ++seg)
                 {
-                    const V3 a = seg == 0 ? P.hip[i] : k, b = seg == 0 ? k : P.ankle[i];
+                    const V3 p0 = seg == 0 ? P.hip[i] : k, p1 = seg == 0 ? k : P.ankle[i];
                     const float lr = (seg == 0 ? 0.075f : 0.055f) * U;
                     for (int st = 0; st <= 6; ++st)
                     {
-                        const V3 q = a + (b - a) * ((float) st / 6.0f);
+                        const V3 q = p0 + (p1 - p0) * ((float) st / 6.0f);
                         for (const auto& o : legObstacles)
                         {
                             if (q.y < o.y0 - lr || q.y > o.y1 + lr) continue;
@@ -747,10 +747,10 @@ private:
                 for (int k = 0; k <= 28; ++k)
                     for (float sgn : { 1.0f, -1.0f })
                     {
-                        const float a = sgn * 0.05f * (float) k;
-                        const float pen = inside (kneeAt (a));
-                        const float cost = pen + std::abs (a) * 0.01f * U;   // clear first, then the least turned
-                        if (cost < bestIn - 1e-6f) { bestIn = cost; best = a; }
+                        const float ang = sgn * 0.05f * (float) k;
+                        const float pen = inside (kneeAt (ang));
+                        const float cost = pen + std::abs (ang) * 0.01f * U;   // clear first, then the least turned
+                        if (cost < bestIn - 1e-6f) { bestIn = cost; best = ang; }
                     }
                 // out of a drum at once; back toward the natural bend smoothly
                 if (inside (kneeAt (kt)) > 0.0f) kt = best;
@@ -1159,10 +1159,10 @@ private:
         for (int i = 0; i < 2; ++i)
         {
             const float sd = i == 0 ? -1.0f : 1.0f;
-            const V3 mid = P.head - hu * (0.047f * U) + hf * (0.104f * U);
+            const V3 tuft = P.head - hu * (0.047f * U) + hf * (0.104f * U);
             const V3 side = P.head - hu * (0.055f * U) + hf * (0.094f * U) + hs * (sd * 0.032f * U);
             const V3 tip = P.head - hu * (0.088f * U) + hf * (0.078f * U) + hs * (sd * 0.046f * U);
-            capsule (mid, side, 0.016f * U, 0.015f * U, Hair, 8);
+            capsule (tuft, side, 0.016f * U, 0.015f * U, Hair, 8);
             capsule (side, tip, 0.015f * U, 0.009f * U, Hair, 8);
             const V3 b0 = P.head + hu * (0.046f * U) + hf * (0.083f * U) + hs * (sd * 0.014f * U);
             const V3 b1 = P.head + hu * (0.056f * U) + hf * (0.08f * U) + hs * (sd * 0.04f * U);

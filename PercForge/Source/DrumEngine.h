@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // PercForge drum engine: plain C++ (no JUCE dependency) so it can be tested on its own.
 // Every pad runs the same "percussive shaper", so any pad can become a kick, snare, hat,
 // cymbal, sub boom, bell, scrape, swell, scream or glitch just by turning knobs.
@@ -384,14 +385,14 @@ public:
                 const float centralGain = tab.central[m] ? 1.0f : 0.08f + p.strike * 0.92f;
                 const float amp = tilt * centralGain * (1.0f + 0.12f * bipolar());   // every hit slightly different
                 const float decayMs = p.bodyDecay * chaosDecay * std::pow (tab.ratio[m], -p.bodyDamp * 1.4f);
-                const int k = numModes++;
-                modeF[k] = f;
-                modeR[k] = std::exp (std::log (0.001f) / std::max (8.0f, decayMs * 0.001f * (float) sr));
+                const int mode = numModes++;
+                modeF[mode] = f;
+                modeR[mode] = std::exp (std::log (0.001f) / std::max (8.0f, decayMs * 0.001f * (float) sr));
                 const float w = kTwoPi * f * invSr;
-                modeA1[k] = 2.0f * modeR[k] * std::cos (w);
-                modeA2[k] = modeR[k] * modeR[k];
-                modeB[k] = amp * std::sin (w);
-                modeY1[k] = modeY2[k] = 0.0f;
+                modeA1[mode] = 2.0f * modeR[mode] * std::cos (w);
+                modeA2[mode] = modeR[mode] * modeR[mode];
+                modeB[mode] = amp * std::sin (w);
+                modeY1[mode] = modeY2[mode] = 0.0f;
                 norm += amp * amp;
             }
             bodyNorm = norm > 0.0f ? 1.0f / std::sqrt (norm) : 1.0f;
@@ -472,7 +473,7 @@ public:
         const float spotLpCoef = 1.0f - std::exp (-2.0f * kPi * 900.0f / (float) sr);
         const float chokeCoef = decayCoef (chokeMs, sr);
         const float duckCoef = 1.0f - std::exp (-1.0f / (0.012f * (float) sr));   // ~12 ms glide
-        const float toneCoef = 1.0f - std::exp (-2.0f * kPi * 3500.0f / (float) sr);
+        const float strokeLpCoef = 1.0f - std::exp (-2.0f * kPi * 3500.0f / (float) sr);
         for (int i = 0; i < n && active; ++i)
         {
             // --- repeats ---
@@ -627,7 +628,7 @@ public:
             clickEnv *= clickCoef;
             if (swellDone)
             {
-                toneAmp  *= toneCoef;
+                toneAmp  *= strokeLpCoef;
                 noiseEnv *= noiseCoef;
                 fmEnv    *= fmCoef;
                 fEnv     *= fEnvCoef;
@@ -679,10 +680,10 @@ public:
             if (choking)
                 chokeGain *= chokeCoef;
             duckGain += (duckTarget - duckGain) * duckCoef;
-            if (strokeTone != 0.0f)
+            if (! fcmp::isZero (strokeTone))
             {
                 // tilt around 3.5 kHz: the highs of this stroke up to +3.5 dB or down to -6 dB
-                toneLp += (x - toneLp) * toneCoef;
+                toneLp += (x - toneLp) * strokeLpCoef;
                 x = toneLp + (x - toneLp) * (1.0f + strokeTone * 0.5f);
             }
             if (spotOn)
@@ -701,7 +702,7 @@ public:
             }
             const float out = x * chokeGain * duckGain;
             float l = out * gainL, r = out * gainR;
-            if (sideNow != 0.0f)
+            if (! fcmp::isZero (sideNow))
             {
                 const float sd = sideNow * sampleEnv * prm.sampleLevel * sampleGain * repeatGain * chokeGain * duckGain * gainS;
                 l += sd; r -= sd;
@@ -1025,13 +1026,13 @@ public:
 
     void update (const PadParams& p)
     {
-        if (p.eqLow != last.eqLow)                                  eq[0].set (Biquad::LowShelf, sr, 100.0f, p.eqLow, 0.7f);
-        if (p.eqMid != last.eqMid || p.eqMidFreq != last.eqMidFreq) eq[1].set (Biquad::Peak, sr, p.eqMidFreq, p.eqMid, 1.0f);
-        if (p.eqHigh != last.eqHigh)                                eq[2].set (Biquad::HighShelf, sr, 8000.0f, p.eqHigh, 0.7f);
-        if (p.lowCut != last.lowCut)                                cuts[0].set (Biquad::HighPass, sr, p.lowCut, 0.0f, 0.7071f);
-        if (p.highCut != last.highCut)                              cuts[1].set (Biquad::LowPass, sr, std::min (p.highCut, (float) (0.45 * sr)), 0.0f, 0.7071f);
-        if (p.compThresh != last.compThresh || p.compRatio != last.compRatio || p.compAttack != last.compAttack
-            || p.compRelease != last.compRelease || p.compMakeup != last.compMakeup)
+        if (fcmp::differs (p.eqLow, last.eqLow))                                  eq[0].set (Biquad::LowShelf, sr, 100.0f, p.eqLow, 0.7f);
+        if (fcmp::differs (p.eqMid, last.eqMid) || fcmp::differs (p.eqMidFreq, last.eqMidFreq)) eq[1].set (Biquad::Peak, sr, p.eqMidFreq, p.eqMid, 1.0f);
+        if (fcmp::differs (p.eqHigh, last.eqHigh))                                eq[2].set (Biquad::HighShelf, sr, 8000.0f, p.eqHigh, 0.7f);
+        if (fcmp::differs (p.lowCut, last.lowCut))                                cuts[0].set (Biquad::HighPass, sr, p.lowCut, 0.0f, 0.7071f);
+        if (fcmp::differs (p.highCut, last.highCut))                              cuts[1].set (Biquad::LowPass, sr, std::min (p.highCut, (float) (0.45 * sr)), 0.0f, 0.7071f);
+        if (fcmp::differs (p.compThresh, last.compThresh) || fcmp::differs (p.compRatio, last.compRatio) || fcmp::differs (p.compAttack, last.compAttack)
+            || fcmp::differs (p.compRelease, last.compRelease) || fcmp::differs (p.compMakeup, last.compMakeup))
             comp.set (p.compThresh, p.compRatio, p.compAttack, p.compRelease, p.compMakeup);
         eqOn[0] = std::abs (p.eqLow) > 0.01f;
         eqOn[1] = std::abs (p.eqMid) > 0.01f;
@@ -1466,7 +1467,7 @@ public:
             lastSize = spaceSize;
             lastDark = spaceDark;
         }
-        if (glue != lastGlue)
+        if (fcmp::differs (glue, lastGlue))
         {
             // one knob: more glue = lower threshold and a little more ratio, level kept about the same
             const float thr = -4.0f - glue * 20.0f, ratio = 1.0f + glue * 3.0f;
@@ -1667,7 +1668,7 @@ private:
             if (l.empty()) return;
             d = std::clamp (d, 0, kMaxBusDelay - 1);
             bool any = mixed;
-            for (int i = 0; i < n && ! any; ++i) any = L[i] != 0.0f || R[i] != 0.0f;
+            for (int i = 0; i < n && ! any; ++i) any = ! fcmp::isZero (L[i]) || ! fcmp::isZero (R[i]);
             quiet = any ? 0 : std::min (kMaxBusDelay, quiet + n);
             if (d == 0)
             {

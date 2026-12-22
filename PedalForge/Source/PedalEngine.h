@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // PedalForge DSP engine: plain C++ (no JUCE) so it can be tested standalone.
 // Zero latency: every effect works sample by sample, nothing looks ahead.
 #include "PedalParams.h"
@@ -1903,7 +1904,7 @@ public:
         const float duck = timeCoef (1.5f, sr), rise = timeCoef (8.0f, sr);
         const float fA = timeCoef (0.5f, sr), fR = timeCoef (25.0f, sr), sA = timeCoef (30.0f, sr), sR = timeCoef (250.0f, sr);
         const float hfCoef = onePoleCoef (1500.0f, sr);
-        const bool paramsChanged = key != lastKey || mode != lastMode || iv[0] != lastIv[0] || iv[1] != lastIv[1] || det != lastDet;
+        const bool paramsChanged = key != lastKey || mode != lastMode || iv[0] != lastIv[0] || iv[1] != lastIv[1] || fcmp::differs (det, lastDet);
         lastKey = key; lastMode = mode; lastIv[0] = iv[0]; lastIv[1] = iv[1]; lastDet = det;
         if (paramsChanged && tracker.haveNote) { retarget (key, mode, iv, det); slideTo(); }
         if (slide != lastSlide)   // switching the mode: start from where the voices are now
@@ -1965,7 +1966,7 @@ public:
             {
                 gateTarget = 1.0f;
                 for (int v = 0; v < 2; ++v)
-                    if (step[v] != 0.0f)
+                    if (! fcmp::isZero (step[v]))
                     {
                         pos[v] += step[v];
                         if ((step[v] > 0.0f) == (pos[v] >= goal[v])) { pos[v] = goal[v]; step[v] = 0.0f; }
@@ -2001,7 +2002,7 @@ private:
     void processChords (float* L, float* R, int n, int key, int mode, const int* iv, float det,
                         const float* gl, const float* gr, float dry)
     {
-        if (key != cKey || mode != cMode || iv[0] != cIv[0] || iv[1] != cIv[1] || det != cDet)
+        if (key != cKey || mode != cMode || iv[0] != cIv[0] || iv[1] != cIv[1] || fcmp::differs (det, cDet))
         {
             cKey = key; cMode = mode; cIv[0] = iv[0]; cIv[1] = iv[1]; cDet = det;
             for (int v = 0; v < 2; ++v)
@@ -2044,7 +2045,7 @@ private:
             goal[v] = std::log2 (target[v]);
             const float dist = goal[v] - pos[v];
             step[v] = std::abs (dist) < 1e-6f ? 0.0f : dist / glideSamples;
-            if (step[v] == 0.0f) { pos[v] = goal[v]; ratio[v] = target[v]; }
+            if (fcmp::isZero (step[v])) { pos[v] = goal[v]; ratio[v] = target[v]; }
         }
     }
     double sr = 48000;
@@ -3516,8 +3517,8 @@ private:
                     processUnit (*u, bl, br, n, ctx);
                     const double took = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
                     const float load = (float) (took * sr / n);
-                    const float k = std::min (1.0f, (float) n / (float) sr * 3.0f);   // ~0.3 s smoothing
-                    cpuLoad[op.id].store (cpuLoad[op.id].load (std::memory_order_relaxed) * (1.0f - k) + load * k,
+                    const float smooth = std::min (1.0f, (float) n / (float) sr * 3.0f);   // ~0.3 s smoothing
+                    cpuLoad[op.id].store (cpuLoad[op.id].load (std::memory_order_relaxed) * (1.0f - smooth) + load * smooth,
                                           std::memory_order_relaxed);
                     lat[op.buf] += u->latency();
                     measure (stereoOut[op.id], stereoAcc[op.id], bl, br, n);
@@ -3589,7 +3590,7 @@ private:
         const float tA = type == 1 ? std::min (1.0f, 1.0f - route) : 1.0f;
         const float tB = type == 1 ? std::min (1.0f, 1.0f + route) : 1.0f;
         const float sm = timeCoef (20.0f, sr);
-        if (type == 2 && sp.p[kFreq] != sp.lastX)
+        if (type == 2 && fcmp::differs (sp.p[kFreq], sp.lastX))
         {
             sp.lastX = sp.p[kFreq];
             for (auto& f : sp.xover) f.set (sp.lastX, 0.7071f, sr);

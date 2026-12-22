@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // Chord progressions: common ones in any key, grouped by style, voiced like a keyboard player would (the bass plays
 // the root or the written bass note, the chord above it keeps common tones, moves by step and stays out of the
 // mud), played in a few rhythms. Plain C++, no JUCE: the editor lists them, previews them through the synth
@@ -821,15 +822,15 @@ inline std::vector<Note> notesOf (const Progression& p, int tonic, Rhythm rhythm
             }
             case Skank:
                 // the bass on 1 and the "and" of 2, short chord stabs on 2 and 4
-                onGrid ({ 0.0, 2.5 }, 4.0, [&] (double b, double q) { out.push_back ({ b, inChord (b, q == 0.0 ? 1.4 : 0.9), q == 0.0 ? c.root : fifth, q == 0.0 ? 0.76f : 0.64f }); });
+                onGrid ({ 0.0, 2.5 }, 4.0, [&] (double b, double q) { out.push_back ({ b, inChord (b, fcmp::isZero (q) ? 1.4 : 0.9), fcmp::isZero (q) ? c.root : fifth, fcmp::isZero (q) ? 0.76f : 0.64f }); });
                 onGrid ({ 1.0, 3.0 }, 4.0, [&] (double b, double) { chordAt (v, b, inChord (b, 0.28), 0.64f); });
-                if (std::fmod (c.beat, 4.0) > 1e-9 && std::fmod (c.beat, 4.0) != 2.5)
+                if (std::fmod (c.beat, 4.0) > 1e-9 && fcmp::differs (std::fmod (c.beat, 4.0), 2.5))
                     out.push_back ({ c.beat, inChord (c.beat, 0.45), c.root, 0.7f });   // a change between the bass notes
                 break;
             case Bossa:
                 // the bass on 1 and 3 (root, then 5th), the chord in the two-bar bossa pattern
-                onGrid ({ 0.0, 2.0 }, 4.0, [&] (double b, double q) { out.push_back ({ b, inChord (b, 1.4), q == 0.0 ? c.root : fifth, q == 0.0 ? 0.72f : 0.62f }); });
-                onGrid ({ 1.5, 3.5 }, 4.0, [&] (double b, double q) { out.push_back ({ b, inChord (b, 0.45), q == 1.5 ? fifth : c.root, 0.5f }); });
+                onGrid ({ 0.0, 2.0 }, 4.0, [&] (double b, double q) { out.push_back ({ b, inChord (b, 1.4), fcmp::isZero (q) ? c.root : fifth, fcmp::isZero (q) ? 0.72f : 0.62f }); });
+                onGrid ({ 1.5, 3.5 }, 4.0, [&] (double b, double q) { out.push_back ({ b, inChord (b, 0.45), fcmp::same (q, 1.5) ? fifth : c.root, 0.5f }); });
                 onGrid ({ 0.0, 1.5, 3.0, 5.0, 6.5 }, 8.0, [&] (double b, double) { chordAt (v, b, inChord (b, std::min (0.7, end - b)), 0.56f); });
                 if (std::fmod (c.beat, 2.0) > 1e-9)
                     out.push_back ({ c.beat, inChord (c.beat, 0.45), c.root, 0.66f });
@@ -839,15 +840,16 @@ inline std::vector<Note> notesOf (const Progression& p, int tonic, Rhythm rhythm
                 onGrid ({ 0.0, 2.0 }, 4.0, [&] (double b, double) { out.push_back ({ b, inChord (b, 0.9), c.root, 0.74f }); });
                 onGrid ({ 5.0 / 3.0, 11.0 / 3.0 }, 4.0, [&] (double b, double) { out.push_back ({ b, inChord (b, 0.3), c.root, 0.5f }); });
                 onGrid ({ 0.0, 1.0, 2.0, 3.0 }, 4.0, [&] (double b, double q)
-                        { chordAt (v, b, inChord (b, 0.55), (q == 1.0 || q == 3.0) ? 0.68f : 0.55f); });
+                        { chordAt (v, b, inChord (b, 0.55), (fcmp::same (q, 1.0) || fcmp::same (q, 3.0)) ? 0.68f : 0.55f); });
                 onGrid ({ 2.0 / 3.0, 5.0 / 3.0, 8.0 / 3.0, 11.0 / 3.0 }, 4.0, [&] (double b, double) { chordAt (v, b, inChord (b, 0.28), 0.42f); });
                 if (std::fmod (c.beat, 2.0) > 1e-9)
                     out.push_back ({ c.beat, inChord (c.beat, 0.6), c.root, 0.7f });
                 break;
+            case kNumRhythms:
             default: break;
         }
     }
-    std::sort (out.begin(), out.end(), [] (const Note& a, const Note& b) { return a.beat < b.beat || (a.beat == b.beat && a.note < b.note); });
+    std::sort (out.begin(), out.end(), [] (const Note& a, const Note& b) { return a.beat < b.beat || (fcmp::same (a.beat, b.beat) && a.note < b.note); });
     return out;
 }
 
@@ -879,7 +881,7 @@ inline Sequence toSequence (const std::vector<Note>& notes, const std::vector<Ch
     }
     // offs before ons at the same time, so a repeated note sounds again
     std::stable_sort (s.events.begin(), s.events.end(), [] (const Sequence::Event& a, const Sequence::Event& b)
-                      { return a.time < b.time || (a.time == b.time && a.velocity < b.velocity); });
+                      { return a.time < b.time || (fcmp::same (a.time, b.time) && a.velocity < b.velocity); });
     s.length = totalBeats * spb;
     for (size_t i = 0; i < chords.size(); ++i) s.chordStarts.push_back ({ chords[i].beat * spb, (int) i });
     return s;

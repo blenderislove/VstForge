@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // The beat generator's step editor (Grooves page): the style's pattern as a grid, one row per drum, one column per step.
 // Click a step to add or remove a hit, drag to paint; right-click (or shift-click, or the mouse wheel) changes how hard
 // it is played. The generator keeps adding its variation, fills and parts on top, live. "Save as my style" keeps it
@@ -231,7 +232,7 @@ public:
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
     {
         const auto [row, col] = cellAt (e.position);
-        if (row < 0 || w.deltaY == 0.0f) return;
+        if (row < 0 || fcmp::isZero (w.deltaY)) return;
         static const char order[] { '.', 'g', 'o', 'x', 'X' };
         char& v = lines[(size_t) row].second[(size_t) col];
         int i = (int) (std::find (std::begin (order), std::end (order), v) - std::begin (order));

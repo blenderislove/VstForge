@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "../../common/FloatCmp.h"
 #include "PluginEditor.h"
 
 namespace
@@ -345,7 +346,7 @@ void SynthForgeProcessor::installSamples (std::shared_ptr<synth::SampleSet> set,
     sampleSets.erase (std::remove_if (sampleSets.begin(), sampleSets.end(), [now] (const Loaded& l)
                       { return l.replacedAt > 0.0 && now - l.replacedAt > 60.0; }), sampleSets.end());
     for (auto& l : sampleSets)
-        if (l.replacedAt == 0.0) l.replacedAt = now;
+        if (fcmp::isZero (l.replacedAt)) l.replacedAt = now;
     if (set != nullptr) sampleSets.push_back ({ set, 0.0 });
     engine.samples.store (set.get(), std::memory_order_release);
     samplesPath = path;

@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // Parts (Settings::part) play any style for a part of a song: Intro (the drums come in: cymbal and kick first, the snare
 // halfway, a fill into the song), Verse (closed hats, less variation, a fill only at the end), Chorus (open hats, more
 // kick, a crash every two bars), Bridge (half-time feel on the ride), Breakdown (half-time, crashes / china on the
@@ -59,7 +60,7 @@ struct Style
 // where a style sits against the beat (beats the snare moves; + = late): its own, or its group's habit
 inline float styleFeel (const Style& st)
 {
-    if (st.feel != 0.0f) return st.feel;
+    if (! fcmp::isZero (st.feel)) return st.feel;
     const std::string g (st.group), n (st.name);
     if (g == "Hip hop" && n != "Drum and bass") return 0.035f;   // behind the beat
     if (n.find ("Neo-soul") != std::string::npos || n.find ("Gospel") != std::string::npos || n.find ("Reggae") != std::string::npos
@@ -805,7 +806,7 @@ inline std::vector<Hit> generate (const Settings& set)
         Rng rng (set.seed * 7919u + (uint32_t) roll * 104729u + (uint32_t) set.style * 31u);
         Rng barRng (set.seed * 15485863u + (uint32_t) bar * 32452843u + (uint32_t) set.style * 97u);   // fills, extra variation
         std::vector<StepHit> h;
-        auto has = [&h] (int step, int note) { for (auto& x : h) if (x.step == step && x.note == note && x.sub == 0.0) return true; return false; };
+        auto has = [&h] (int step, int note) { for (auto& x : h) if (x.step == step && x.note == note && fcmp::isZero (x.sub)) return true; return false; };
         auto remove = [&h] (int step, int note) { h.erase (std::remove_if (h.begin(), h.end(), [&] (const StepHit& x) { return x.step == step && x.note == note; }), h.end()); };
 
         // 1. the pattern (lines longer than a bar cycle through their bars)
@@ -862,62 +863,62 @@ inline std::vector<Hit> generate (const Settings& set)
         }
 
         // 2. variation: the period's roll, and every varyEvery-th bar a little more on top (its own dice)
-        auto vary = [&] (float var, Rng& rng)
+        auto vary = [&] (float amount, Rng& dice)
         {
             const int beat = spq;
             if (! st.fixedKick)
             {
                 for (int s = 1; s < steps; ++s)
-                    if (! has (s, kKick) && ! has (s, kSnare) && rng.chance (var * 0.07f))
+                    if (! has (s, kKick) && ! has (s, kSnare) && dice.chance (amount * 0.07f))
                         h.push_back ({ s, kKick, (onPulse (s) ? 90.0f : 76.0f) / 127.0f, 0.0 });
                 for (int s = 1; s < steps; ++s)
-                    if (has (s, kKick) && ! onPulse (s) && rng.chance (var * 0.08f))
+                    if (has (s, kKick) && ! onPulse (s) && dice.chance (amount * 0.08f))
                         remove (s, kKick);
             }
             // ghost notes: as the style has them (more with more variation), or as many as the drummer's shape asks
             const bool ownGhosts = set.ghosts >= 0.0f;
-            const float ghostChance = ownGhosts ? 0.3f * std::min (1.0f, set.ghosts) : var * (st.ghosts ? 0.22f : 0.05f);
-            if (ownGhosts ? set.ghosts > 0.01f : (st.ghosts || (var > 0.6f && ! st.metal && ! st.comp)))
+            const float ghostChance = ownGhosts ? 0.3f * std::min (1.0f, set.ghosts) : amount * (st.ghosts ? 0.22f : 0.05f);
+            if (ownGhosts ? set.ghosts > 0.01f : (st.ghosts || (amount > 0.6f && ! st.metal && ! st.comp)))
                 for (int s = 1; s < steps; ++s)
-                    if (! has (s, kSnare) && ! has (s - 1, kSnare) && rng.chance (ghostChance))
-                        h.push_back ({ s, kSnare, (30.0f + 14.0f * rng.uniform()) / 127.0f, 0.0 });
+                    if (! has (s, kSnare) && ! has (s - 1, kSnare) && dice.chance (ghostChance))
+                        h.push_back ({ s, kSnare, (30.0f + 14.0f * dice.uniform()) / 127.0f, 0.0 });
             // drags: two soft grace notes just before a backbeat (a ruff), in styles with ghost notes or played
             // loosely; their own random stream, so the rest of the pattern stays as it was
-            if ((ownGhosts ? set.ghosts > 0.3f : (st.ghosts || (var > 0.5f && ! st.metal && ! st.comp))) && steps % 16 == 0)
+            if ((ownGhosts ? set.ghosts > 0.3f : (st.ghosts || (amount > 0.5f && ! st.metal && ! st.comp))) && steps % 16 == 0)
             {
                 Rng grace (set.seed * 2654435761u + (uint32_t) roll * 40503u + (uint32_t) set.style * 17u + 5u);
                 std::vector<int> backbeats;
                 for (const auto& x : h)
-                    if (x.note == kSnare && x.vel > 0.7f && x.sub == 0.0 && onPulse (x.step) && x.step > 0) backbeats.push_back (x.step);
+                    if (x.note == kSnare && x.vel > 0.7f && fcmp::isZero (x.sub) && onPulse (x.step) && x.step > 0) backbeats.push_back (x.step);
                 for (int s : backbeats)
-                    if (! has (s - 1, kSnare) && grace.chance (ownGhosts ? 0.18f * set.ghosts : var * (st.ghosts ? 0.14f : 0.05f)))
+                    if (! has (s - 1, kSnare) && grace.chance (ownGhosts ? 0.18f * set.ghosts : amount * (st.ghosts ? 0.14f : 0.05f)))
                     {
                         const float v = (26.0f + 10.0f * grace.uniform()) / 127.0f;
                         h.push_back ({ s - 1, kSnare, v, 0.5 });
                         h.push_back ({ s - 1, kSnare, v * 1.1f, 0.75 });
                     }
             }
-            if (cymIsHat && rng.chance (var * 0.45f))
+            if (cymIsHat && dice.chance (amount * 0.45f))
             {
                 const int at = spq % 3 == 0 ? steps - spq / 3 : steps - std::max (1, spq / 2);   // the bar's last offbeat opens
                 if (has (at, kHat)) { remove (at, kHat); h.push_back ({ at, kOpenHat, 90.0f / 127.0f, 0.0 }); }
             }
             if (st.rolls)
                 for (int b = 0; b < (int) (steps / beat); ++b)
-                    if (rng.chance (var * 0.45f))
+                    if (dice.chance (amount * 0.45f))
                     {
                         // a 32nd or triplet roll on one sixteenth of this beat
-                        const int s = std::min (steps - 1, b * beat + rng.below (beat));
-                        const int n = rng.chance (0.5f) ? 2 : 3;
+                        const int s = std::min (steps - 1, b * beat + dice.below (beat));
+                        const int n = dice.chance (0.5f) ? 2 : 3;
                         remove (s, cym);
                         for (int k = 0; k < n; ++k)
                             h.push_back ({ s, cym, (60.0f + 30.0f * (float) k / (float) n) / 127.0f, (double) k / n });
                     }
             if (st.comp)
                 for (int s = 0; s < steps; ++s)
-                    if (s % 3 != 0 && rng.chance (var * 0.12f))
-                        h.push_back ({ s, rng.chance (0.75f) ? kSnare : kKick, (40.0f + 40.0f * rng.uniform()) / 127.0f, 0.0 });
-            if (st.metal && cym != kChina && rng.chance (var * 0.25f))
+                    if (s % 3 != 0 && dice.chance (amount * 0.12f))
+                        h.push_back ({ s, dice.chance (0.75f) ? kSnare : kKick, (40.0f + 40.0f * dice.uniform()) / 127.0f, 0.0 });
+            if (st.metal && cym != kChina && dice.chance (amount * 0.25f))
                 for (auto& x : h) if (x.note == cym && (x.step == 0 || x.step == pulses[pulses.size() / 2])) x.note = kChina;   // a china on the halves
         };
         const float partVar = part == kVerse ? var * 0.6f : part == kChorus ? std::min (1.0f, var * 1.25f) : var;
@@ -931,7 +932,7 @@ inline std::vector<Hit> generate (const Settings& set)
             if (cym == kHat && touch.chance (touchAmt * 0.4f))
             {
                 std::vector<int> offbeats;
-                for (const auto& x : h) if (x.note == kHat && x.sub == 0.0 && ! onPulse (x.step) && x.step % eighth == 0) offbeats.push_back (x.step);
+                for (const auto& x : h) if (x.note == kHat && fcmp::isZero (x.sub) && ! onPulse (x.step) && x.step % eighth == 0) offbeats.push_back (x.step);
                 if (! offbeats.empty())
                 {
                     const int at = offbeats[(size_t) touch.below ((int) offbeats.size())];
@@ -940,7 +941,7 @@ inline std::vector<Hit> generate (const Settings& set)
                 }
             }
             if (cym == kRide && touch.chance (touchAmt * 0.5f))
-                for (auto& x : h) if (x.note == kRide && x.sub == 0.0 && onPulse (x.step)) { x.note = kBell; x.vel = std::min (1.0f, x.vel + 0.08f); }
+                for (auto& x : h) if (x.note == kRide && fcmp::isZero (x.sub) && onPulse (x.step)) { x.note = kBell; x.vel = std::min (1.0f, x.vel + 0.08f); }
         }
         if (part == kChorus && ! st.fixedKick && ! has (steps / 2 + steps / 8, kKick) && ! has (steps / 2 + steps / 8, kSnare))
             h.push_back ({ steps / 2 + steps / 8, kKick, 88.0f / 127.0f, 0.0 });   // a push into the second half
@@ -950,8 +951,8 @@ inline std::vector<Hit> generate (const Settings& set)
             h.erase (std::remove_if (h.begin(), h.end(), [&] (const StepHit& x)
             {
                 if (x.note == kSnare || x.note == kSide || x.note == kRim) return true;
-                if (x.note == kKick) return ! (x.step == 0 || (bar > 0 && x.step == pulses[pulses.size() / 2])) || x.sub != 0.0;
-                return ! onPulse (x.step) || x.sub != 0.0;
+                if (x.note == kKick) return ! (x.step == 0 || (bar > 0 && x.step == pulses[pulses.size() / 2])) || ! fcmp::isZero (x.sub);
+                return ! onPulse (x.step) || ! fcmp::isZero (x.sub);
             }), h.end());
             if (! has (0, kKick)) h.push_back ({ 0, kKick, 100.0f / 127.0f, 0.0 });
         }
@@ -1016,12 +1017,12 @@ inline std::vector<Hit> generate (const Settings& set)
             auto playRudiment = [&] (const Rudiment& r, int n, double stepLen, int orch)
             {
                 rudimentFill = true;
-                const int len = (int) std::strlen (r.sticking);
+                const int stickLen = (int) std::strlen (r.sticking);
                 for (int i = 0; i < n; ++i)
                 {
                     const double t = t0 + i * stepLen;
                     const float ramp = (float) i / (float) std::max (1, n - 1);
-                    const bool right = r.sticking[i % len] == 'R', accent = i % r.group == 0;
+                    const bool right = r.sticking[i % stickLen] == 'R', accent = i % r.group == 0;
                     const int tom = toms[1 + std::min (2, i * 3 / n)];   // high, mid, floor over the fill
                     const float acc = (92.0f + 30.0f * ramp) / 127.0f, tap = (40.0f + 22.0f * ramp) / 127.0f;
                     if (orch == 0)
@@ -1041,7 +1042,7 @@ inline std::vector<Hit> generate (const Settings& set)
                     int drumIdx = 0;
                     for (int i = 0; i < n; )
                     {
-                        const bool pair = i + 1 < n && r.sticking[i % len] == r.sticking[(i + 1) % len];
+                        const bool pair = i + 1 < n && r.sticking[i % stickLen] == r.sticking[(i + 1) % stickLen];
                         const int count = pair ? 2 : 1;
                         if (pair) drumIdx = std::clamp (drumIdx + (barRng.chance (0.75f) ? 1 : -1), 0, 3);
                         const int drum = pair ? toms[drumIdx] : kSnare;
@@ -1299,7 +1300,7 @@ inline std::vector<Hit> generate (const Settings& set)
         else if (stopKind == kStopTime)
         {
             // stop-time: the band hits on 1 and lets it ring short; the hi-hat foot keeps the time
-            h.erase (std::remove_if (h.begin(), h.end(), [] (const StepHit& x) { return x.step != 0 || x.sub != 0.0; }), h.end());
+            h.erase (std::remove_if (h.begin(), h.end(), [] (const StepHit& x) { return x.step != 0 || ! fcmp::isZero (x.sub); }), h.end());
             for (int n : { kHat, kOpenHat, kRide, kBell, kHalfOpen }) remove (0, n);
             if (! has (0, kKick)) h.push_back ({ 0, kKick, 1.0f, 0.0 });
             if (! has (0, kCrash) && ! has (0, kCrash2) && ! has (0, kChina)) h.push_back ({ 0, crashSide, 0.95f, 0.0 });
@@ -1373,7 +1374,7 @@ inline std::vector<Hit> generate (const Settings& set)
         {
             // a looser foot this bar: some offbeat hats sizzle half-open
             for (auto& x : h)
-                if (x.note == kHat && x.sub == 0.0 && ! onPulse (x.step)
+                if (x.note == kHat && fcmp::isZero (x.sub) && ! onPulse (x.step)
                     && pedalRng.chance ((footOpen - 0.6f) * 1.5f * (set.cymbals >= 0.0f ? std::min (1.0f, 1.5f * set.cymbals) : 1.0f)))
                 { x.note = kHalfOpen; x.vel *= 0.8f; }
         }
@@ -1391,13 +1392,13 @@ inline std::vector<Hit> generate (const Settings& set)
         // the foot on the next beat (the "chick" a drummer plays without thinking)
         if (looseHats)
             for (auto& x : h)
-                if (x.note == kOpenHat && x.sub == 0.0 && ! onPulse (x.step)) { x.note = kHalfOpen; x.vel *= 0.92f; }
+                if (x.note == kOpenHat && fcmp::isZero (x.sub) && ! onPulse (x.step)) { x.note = kHalfOpen; x.vel *= 0.92f; }
         if (cym == kHat || cym == kOpenHat)
         {
             std::vector<StepHit> pedals;
             for (const auto& x : h)
             {
-                if (x.note != kOpenHat || x.sub != 0.0) continue;
+                if (x.note != kOpenHat || ! fcmp::isZero (x.sub)) continue;
                 int next = -1;
                 for (int pl : pulses) if (pl > x.step) { next = pl; break; }
                 if (next < 0) continue;
@@ -1442,21 +1443,21 @@ inline std::vector<Hit> generate (const Settings& set)
         // what is said on a step: a konnakol fill's own syllable where it plays, else the count of the beat
         auto sayAt = [&] (int step) -> const char*
         {
-            for (const auto& y : h) if (y.step == step && y.sub == 0.0 && y.say != nullptr) return y.say;
+            for (const auto& y : h) if (y.step == step && fcmp::isZero (y.sub) && y.say != nullptr) return y.say;
             if (st.sayGroup > 0) return konnakolWord (st.sayGroup, (bar * steps + step) % st.sayGroup);
             return konnakolAt (pulses, steps, step);
         };
         for (const auto& x : h)
         {
             double t = (x.step + x.sub) * stepBeats;
-            if (straightSixteenths && x.step % 2 == 1 && x.sub == 0.0) t += swing * stepBeats / 3.0;
+            if (straightSixteenths && x.step % 2 == 1 && fcmp::isZero (x.sub)) t += swing * stepBeats / 3.0;
             float accent = part == kChorus && set.dynamics && (x.note == kKick || x.note == kSnare) ? 1.05f : 1.0f;
             bool rim = false;
             const bool timeKeeping = x.note == kHat || x.note == kOpenHat || x.note == kHalfOpen || x.note == kRide || x.note == kBell
                                   || x.note == kPedal || x.note == kCowbell;
             if (timeKeeping && x.fillPos < 0.0f)
             {
-                accent *= (onPulse (x.step) && x.sub == 0.0 ? 1.04f : 0.92f) * (1.0f + 0.07f * wobble * (human.uniform() * 2.0f - 1.0f)) * drift;
+                accent *= (onPulse (x.step) && fcmp::isZero (x.sub) ? 1.04f : 0.92f) * (1.0f + 0.07f * wobble * (human.uniform() * 2.0f - 1.0f)) * drift;
                 t += 0.005 * wobble * (human.uniform() * 2.0 - 1.0);
             }
             else if (looseAmt > 0.0f && x.fillPos < 0.0f)
@@ -1466,7 +1467,7 @@ inline std::vector<Hit> generate (const Settings& set)
             }
             // the backbeat by how hard they play: soft = cross-stick, loud = rimshots (their own dice)
             bool side = false;
-            if (x.note == kSnare && x.vel >= 0.8f && x.fillPos < 0.0f && onPulse (x.step) && x.sub == 0.0 && loudAmt != 0.0f)
+            if (x.note == kSnare && x.vel >= 0.8f && x.fillPos < 0.0f && onPulse (x.step) && fcmp::isZero (x.sub) && ! fcmp::isZero (loudAmt))
             {
                 Rng stroke (set.seed * 1103515245u + (uint32_t) bar * 12345u + (uint32_t) x.step * 2654435761u);
                 if (loudAmt > 0.4f && stroke.chance ((loudAmt - 0.4f) * 1.2f)) rim = true;
@@ -1484,14 +1485,14 @@ inline std::vector<Hit> generate (const Settings& set)
                 if (x.fillPos >= 0.0f) t -= 0.014 * x.fillPos;   // rushing into the next bar
             }
             t = std::clamp (bar * barLen + t + feelOf (x.note), 0.0, totalBeats - 1e-6) - bar * barLen;
-            if (set.crescendo != 0.0f)
+            if (! fcmp::isZero (set.crescendo))
             {
                 // over the whole section: up to 60 % softer at the quiet end
                 const float progress = (float) ((bar * barLen + t) / totalBeats), c = std::clamp (set.crescendo, -1.0f, 1.0f);
                 accent *= c > 0.0f ? 1.0f - 0.6f * c * (1.0f - progress) : 1.0f + 0.6f * c * progress;
             }
             out.push_back ({ bar * barLen + t, side ? kSide : rim ? kRim : x.note, std::clamp (x.vel * partGain * accent * loudGain, 1.0f / 127.0f, 1.0f),
-                             x.say != nullptr ? x.say : x.sub == 0.0 ? sayAt (x.step) : nullptr });
+                             x.say != nullptr ? x.say : fcmp::isZero (x.sub) ? sayAt (x.step) : nullptr });
         }
     }
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });

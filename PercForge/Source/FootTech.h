@@ -23,6 +23,7 @@ inline const char* footTechName (FootTech t)
         case FootTech::HeelDown: return "heel down";
         case FootTech::Slide:    return "heel-toe slide";
         case FootTech::Swivel:   return "swivel";
+        case FootTech::HeelUp:
         default:                 return "heel up";
     }
 }
@@ -34,6 +35,7 @@ inline const char* footTechMark (FootTech t)
         case FootTech::HeelDown: return "hd";
         case FootTech::Slide:    return "sl";
         case FootTech::Swivel:   return "sw";
+        case FootTech::HeelUp:
         default:                 return "";
     }
 }

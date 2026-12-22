@@ -17,8 +17,8 @@ public:
         {
             juce::PopupMenu sub;
             int majors = 0, minors = 0;
-            for (const auto& p : all)
-                if (p.group == group) ++(p.minor ? minors : majors);
+            for (const auto& pr : all)
+                if (pr.group == group) ++(pr.minor ? minors : majors);
             for (int minor = 0; minor < 2; ++minor)
             {
                 if (majors > 0 && minors > 0) sub.addSectionHeader (minor ? "Minor keys" : "Major keys");

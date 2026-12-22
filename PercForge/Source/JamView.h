@@ -156,6 +156,8 @@ private:
             case S::playing:  return Colours::accent2;
             case S::comingIn: return Colours::body;
             case S::paused:   return Colours::accent;
+            case S::off:
+            case S::listening:
             default:          return Colours::text;
         }
     }

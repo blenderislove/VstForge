@@ -1372,13 +1372,13 @@ void PlayerView::render()
     for (int y = 0; y < h; ++y)
     {
         const auto bg = top.interpolatedWith (bottom, (float) y / (float) juce::jmax (1, h - 1));
-        const int br = bg.getRed(), bgG = bg.getGreen(), bb = bg.getBlue();
+        const juce::uint32 br = bg.getRed(), bgG = bg.getGreen(), bb = bg.getBlue();
         auto* line = bd.getLinePointer (y);
         const auto* src = pixels.data() + (size_t) y * (size_t) w;
         for (int x = 0; x < w; ++x)
         {
             const auto v = src[x];
-            const int a = (int) (v >> 24), ia = 255 - a;
+            const juce::uint32 a = v >> 24, ia = 255u - a;
             auto* px = reinterpret_cast<juce::PixelRGB*> (line + x * bd.pixelStride);
             px->setARGB (255, (juce::uint8) ((((v >> 16) & 255) * a + br * ia) / 255), (juce::uint8) ((((v >> 8) & 255) * a + bgG * ia) / 255),
                          (juce::uint8) (((v & 255) * a + bb * ia) / 255));

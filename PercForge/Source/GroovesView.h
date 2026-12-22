@@ -1670,7 +1670,6 @@ private:
         // feet: how each kick is played (FootTech.h). A coloured line under swivel / heel-toe slide / heel down strokes,
         // the technique's mark where it starts, a dot under kicks the left foot plays
         {
-            const int noteField = perc::fieldIndex ("note");
             const int kickNote = (int) proc.apvts.getRawParameterValue (PercForgeProcessor::paramId (0, noteField))->load();
             const int kick2Note = (int) proc.apvts.getRawParameterValue (PercForgeProcessor::paramId (29, noteField))->load();
             std::vector<perc::FootStroke> ks;

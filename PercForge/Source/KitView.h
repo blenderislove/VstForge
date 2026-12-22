@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // The 32 pads as a 3D drum kit you can play with the mouse. The model is PercForge/model/drumkit.obj (+ .mtl),
 // built into the plugin and rendered by Kit3D.h. Its objects are matched to pads by name (kPieces below):
 //   Kick 0, Snare 1 (+ 2 rimshot = near rim, 3 cross-stick = far rim), Tom1 7 (+16 rim), Tom2 8 (+17), Tom3 /
@@ -59,7 +60,7 @@ public:
     // konnakol: the drummer says each syllable as it is played (a word over his head); id tells strokes apart
     void say (const char* word, double id)
     {
-        if (word == nullptr || id == sayId) return;
+        if (word == nullptr || fcmp::same (id, sayId)) return;
         sayId = id;
         saying = word;
         sayStart = now();
@@ -307,7 +308,7 @@ public:
         dragOrbit = false;
         if (e.mods.isLeftButtonDown() && ! e.mods.isPopupMenu())
         {
-            const auto h = hitTest (e.position, false);
+            const auto h = pickAt (e.position, false);
             if (h.pad >= 0) { if (onHit) onHit (h.pad, h.velocity); return; }
             dragOrbit = kitArea.contains (e.position.toInt());   // empty space: turn the kit
             return;
@@ -332,14 +333,14 @@ public:
     {
         if (dragging) { dragging = false; views[0].cache = {}; repaint(); }
         else if (dragOrbit && ! moved && (e.mods.isPopupMenu() || e.mods.isRightButtonDown()))
-            if (const auto h = hitTest (e.position, true); h.pad >= 0 && onHit)   // a right-click: the chokes
+            if (const auto h = pickAt (e.position, true); h.pad >= 0 && onHit)   // a right-click: the chokes
                 onHit (h.pad, h.velocity);
         dragOrbit = false;
         lastPos.reset();
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (multicam || hitTest (e.position, false).pad >= 0) return;
+        if (multicam || pickAt (e.position, false).pad >= 0) return;
         yaw = kYaw; pitch = kPitch; zoom = 1.0f;
         updateCamera();
         views[0].cache = {};
@@ -355,7 +356,7 @@ public:
     }
     void mouseMove (const juce::MouseEvent& e) override
     {
-        const int pad = hitTest (e.position, e.mods.isPopupMenu()).pad;
+        const int pad = pickAt (e.position, e.mods.isPopupMenu()).pad;
         if (pad != hover) { hover = pad; repaint(); }
     }
     void mouseExit (const juce::MouseEvent&) override { if (hover >= 0) { hover = -1; repaint(); } }
@@ -807,7 +808,7 @@ private:
         return { perc3d::len (flat) / rad, h / rad, perc3d::dot (flat, toward) > 0.0f };
     }
 
-    Hit hitTest (juce::Point<float> screen, bool alt) const
+    Hit pickAt (juce::Point<float> screen, bool alt) const
     {
         for (const auto& b : buttons)
             if (b.r.contains (screen)) return { b.pad, 0.85f };
@@ -882,7 +883,7 @@ private:
         v.cache = (rw == w && rh == h) ? img : img.rescaled (w, h, juce::Graphics::mediumResamplingQuality);
     }
 
-    void drawFloorShadow (juce::Graphics& g, const perc3d::Camera& cam) const
+    void drawFloorShadow (juce::Graphics& g, const perc3d::Camera& view) const
     {
         const auto& m = mesh();
         if (m.empty()) return;
@@ -894,7 +895,7 @@ private:
         for (const auto& c : corners)
         {
             float sx, sy;
-            if (! cam.project (c, sx, sy)) return;
+            if (! view.project (c, sx, sy)) return;
             b = b.isEmpty() ? juce::Rectangle<float> (sx, sy, 0.0f, 0.0f) : b.getUnion ({ sx, sy, 0.0f, 0.0f });
         }
         juce::ColourGradient grad (juce::Colours::black.withAlpha (0.5f), b.getCentre(),
@@ -905,7 +906,7 @@ private:
 
     // ================================================================== zones (screen paths, projected from the heads)
     // the part of a head between radii r0 and r1 (in head radii); half = 0 all round, 1 the drummer's side, -1 the far side
-    juce::Path ring (const perc3d::Camera& cam, const Piece& p, float r0, float r1, int half = 0) const
+    juce::Path ring (const perc3d::Camera& view, const Piece& p, float r0, float r1, int half = 0) const
     {
         const auto& d = p.disk;
         const auto toward = perc3d::norm (perc3d::V3 { 0, 0, -1 } - d.normal * -d.normal.z);
@@ -918,7 +919,7 @@ private:
         {
             const auto w = d.centre + (toward * std::cos (a) + side * std::sin (a)) * (r * d.radius);
             float sx = 0, sy = 0;
-            cam.project (w, sx, sy);
+            view.project (w, sx, sy);
             return juce::Point<float> (sx, sy);
         };
         juce::Path path;
@@ -944,7 +945,7 @@ private:
         return path;
     }
 
-    juce::Path zone (const perc3d::Camera& cam, int pad) const
+    juce::Path zone (const perc3d::Camera& view, int pad) const
     {
         for (const auto& b : buttons)
             if (b.pad == pad) { juce::Path z; z.addRoundedRectangle (b.r, 4.0f); return z; }
@@ -955,37 +956,37 @@ private:
             switch (s.kind)
             {
                 case Snare:
-                    if (pad == s.pad)  return ring (cam, p, 0.0f, 0.82f);
-                    if (pad == s.pad2) return ring (cam, p, 0.82f, 1.1f, 1);
-                    if (pad == s.pad3) return ring (cam, p, 0.82f, 1.1f, -1);
+                    if (pad == s.pad)  return ring (view, p, 0.0f, 0.82f);
+                    if (pad == s.pad2) return ring (view, p, 0.82f, 1.1f, 1);
+                    if (pad == s.pad3) return ring (view, p, 0.82f, 1.1f, -1);
                     break;
                 case Drum:
-                    if (pad == s.pad)  return ring (cam, p, 0.0f, 0.86f);
-                    if (pad == s.pad2) return ring (cam, p, 0.86f, 1.1f);
+                    if (pad == s.pad)  return ring (view, p, 0.0f, 0.86f);
+                    if (pad == s.pad2) return ring (view, p, 0.86f, 1.1f);
                     break;
                 case Hat:
-                    if (pad == s.pad)  return ring (cam, p, 0.0f, 0.4f);
-                    if (pad == s.pad2) return ring (cam, p, 0.4f, 0.72f);
-                    if (pad == s.pad3) return ring (cam, p, 0.72f, 1.04f);
+                    if (pad == s.pad)  return ring (view, p, 0.0f, 0.4f);
+                    if (pad == s.pad2) return ring (view, p, 0.4f, 0.72f);
+                    if (pad == s.pad3) return ring (view, p, 0.72f, 1.04f);
                     break;
                 case Ride:
-                    if (pad == s.pad2) return ring (cam, p, 0.0f, 0.22f);
-                    if (pad == s.pad)  return ring (cam, p, 0.22f, 0.8f);
-                    if (pad == s.pad3) return ring (cam, p, 0.8f, 1.04f);
+                    if (pad == s.pad2) return ring (view, p, 0.0f, 0.22f);
+                    if (pad == s.pad)  return ring (view, p, 0.22f, 0.8f);
+                    if (pad == s.pad3) return ring (view, p, 0.8f, 1.04f);
                     break;
                 case Kick:
                 case Cymbal:
                 case Other:
-                    if (pad == s.pad || pad == s.pad2) return ring (cam, p, 0.0f, 1.02f);
+                    if (pad == s.pad || pad == s.pad2) return ring (view, p, 0.0f, 1.02f);
                     break;
             }
         }
         return {};
     }
 
-    void outline (juce::Graphics& g, const perc3d::Camera& cam, int pad, juce::Colour c, float width) const
+    void outline (juce::Graphics& g, const perc3d::Camera& view, int pad, juce::Colour c, float width) const
     {
-        auto z = zone (cam, pad);
+        auto z = zone (view, pad);
         if (z.isEmpty()) return;
         juce::Path dashed;
         const float dashes[] { 8.0f, 5.0f };
@@ -994,20 +995,20 @@ private:
         g.fillPath (dashed);
     }
 
-    void drawOverlays (juce::Graphics& g, const perc3d::Camera& cam) const
+    void drawOverlays (juce::Graphics& g, const perc3d::Camera& view) const
     {
         for (int pad = 0; pad < perc::kNumPads; ++pad)
             if (const float fl = flashLevel[(size_t) pad]; fl > 0.0f)
             {
-                const auto z = zone (cam, pad);
+                const auto z = zone (view, pad);
                 g.setColour (juce::Colours::white.withAlpha (0.45f * fl));
                 g.fillPath (z);
                 g.setColour (teal.withAlpha (0.8f * fl));
                 g.strokePath (z, juce::PathStrokeType (2.0f));
             }
-        if (hover >= 0) outline (g, cam, hover, juce::Colours::white.withAlpha (0.65f), 2.0f);
-        if (learning >= 0) outline (g, cam, learning, blood, 3.0f);
-        else if (selected >= 0) outline (g, cam, selected, accent, 2.5f);
+        if (hover >= 0) outline (g, view, hover, juce::Colours::white.withAlpha (0.65f), 2.0f);
+        if (learning >= 0) outline (g, view, learning, blood, 3.0f);
+        else if (selected >= 0) outline (g, view, selected, accent, 2.5f);
     }
 
     void drawButtons (juce::Graphics& g) const
@@ -1032,7 +1033,7 @@ private:
     }
 
     // ================================================================== labels (screen pixels, so they stay readable)
-    void drawLabels (juce::Graphics& g, const perc3d::Camera& cam) const
+    void drawLabels (juce::Graphics& g, const perc3d::Camera& view) const
     {
         const float fs = juce::jlimit (10.0f, 14.0f, (float) kitArea.getHeight() / 26.0f);
         for (const auto& p : pieces)
@@ -1043,9 +1044,9 @@ private:
             if (p.spec.kind == Kick) c = c + perc3d::V3 { 0, p.disk.radius * 0.9f, 0 };   // its head is behind the snare: on top of the shell
             else if (! onHead) c = c + perc3d::V3 { 0, p.disk.radius * 0.25f, 0 };
             float sx, sy;
-            if (! cam.project (c, sx, sy)) continue;
+            if (! view.project (c, sx, sy)) continue;
             if (! onHead && p.spec.kind != Kick) sy -= fs * 1.2f;
-            const float w = juce::jmax (60.0f, juce::jmin (140.0f, p.disk.radius * cam.f / perc3d::len (c - cam.eye) * 2.2f));
+            const float w = juce::jmax (60.0f, juce::jmin (140.0f, p.disk.radius * view.f / perc3d::len (c - view.eye) * 2.2f));
             label (g, info[(size_t) p.spec.pad], { sx - w * 0.5f, sy - fs, w, fs * 2.0f }, fs);
         }
     }

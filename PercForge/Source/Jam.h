@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // Jam: the drummer listens to you playing (a guitar sent into the Trigger input) and plays along.
 //  - Ear (audio thread): how strongly something starts in every 10 ms "hop" (onset strength), low notes on their
 //    own, and the level. Kept in a ring the message thread reads.
@@ -241,7 +242,7 @@ inline Reading analyse (const Heard& h, double tempoHint = 0.0, double keepDownb
     for (int L = 0; L <= maxLag; ++L)
     {
         double s = 0.0;
-        for (int i = L; i < N; ++i) s += (x[(size_t) i] - mean) * (x[(size_t) i - L] - mean);
+        for (int i = L; i < N; ++i) s += (x[(size_t) i] - mean) * (x[(size_t) (i - L)] - mean);
         ac[(size_t) L] = (float) (s / (N - L));
     }
     if (ac[0] <= 1e-9f) return r;
@@ -321,7 +322,7 @@ inline Reading analyse (const Heard& h, double tempoHint = 0.0, double keepDownb
     auto corr = [&] (int k)
     {
         double sxy = 0.0, sxx = 0.0, syy = 0.0;
-        for (int i = k; i < S; ++i) { sxy += st[(size_t) i] * st[(size_t) i - k]; sxx += st[(size_t) i] * st[(size_t) i]; syy += st[(size_t) i - k] * st[(size_t) i - k]; }
+        for (int i = k; i < S; ++i) { sxy += st[(size_t) i] * st[(size_t) (i - k)]; sxx += st[(size_t) i] * st[(size_t) i]; syy += st[(size_t) (i - k)] * st[(size_t) (i - k)]; }
         return (S - k >= 6 && sxx > 0.0 && syy > 0.0) ? sxy / std::sqrt (sxx * syy) : -1.0;
     };
     // do the strengths come in groups of two or three tatums (straight / triplet-ish)
@@ -330,10 +331,10 @@ inline Reading analyse (const Heard& h, double tempoHint = 0.0, double keepDownb
         std::vector<double> sum ((size_t) g, 0.0);
         std::vector<int> cnt ((size_t) g, 0);
         for (int i = 0; i < S; ++i) { sum[(size_t) (i % g)] += st[(size_t) i]; ++cnt[(size_t) (i % g)]; }
-        double best = 0.0;
+        double top = 0.0;
         for (int o = 0; o < g; ++o)   // the phase of the groups doesn't matter: the spread of the bins does
-            best = std::max (best, std::abs (sum[(size_t) o] / std::max (1, cnt[(size_t) o])));
-        return best;
+            top = std::max (top, std::abs (sum[(size_t) o] / std::max (1, cnt[(size_t) o])));
+        return top;
     };
     const bool threes = grouped (3) > 1.25 * grouped (2);
 
@@ -645,7 +646,7 @@ public:
         const double secPerQ = 60.0 / seq->bpm;
         const double r = Lock::rate (g, now, e, player.timeNow() / secPerQ, seq->bpm, sr, jumpQ);
         player.setRate (r);
-        if (jumpQ != 0.0 && seq->length > 0.0)
+        if (! fcmp::isZero (jumpQ) && seq->length > 0.0)
         {
             double t = std::fmod (player.timeNow() + jumpQ * secPerQ, seq->length);
             if (t < 0.0) t += seq->length;

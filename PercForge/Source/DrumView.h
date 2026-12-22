@@ -236,8 +236,8 @@ public:
         }
         for (int sec = 0; sec < 5; ++sec)
         {
-            const auto r = sectionRects[(size_t) sec];
-            presetButtons[(size_t) sec].setBounds (r.getRight() - 84, r.getY() + 2, 78, 17);
+            const auto box = sectionRects[(size_t) sec];
+            presetButtons[(size_t) sec].setBounds (box.getRight() - 84, box.getY() + 2, 78, 17);
         }
         dirty = true;
     }

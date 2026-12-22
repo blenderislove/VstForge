@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // The kit builder page: a starting kit in one click (Jazz, Rock, Metal...), then any piece can be swapped:
 // every slot (kick, snare, hi-hat, toms, cymbals...) lists the recorded pieces of all packs that fit it.
 // Packs not on this computer yet are downloaded when a piece of theirs is picked (the size is shown). The PACKS list
@@ -298,10 +299,10 @@ private:
             choice[(size_t) s] = rc.pieces[(size_t) s];
         proc.buildKit (choice, allSlots);
         // a real kit: the snare wires answer the kick and toms (only if the snare buzz was never set)
-        if (auto* buzz = proc.apvts.getParameter ("snareBuzz"); buzz != nullptr && buzz->getValue() == 0.0f)
+        if (auto* buzz = proc.apvts.getParameter ("snareBuzz"); buzz != nullptr && fcmp::isZero (buzz->getValue()))
             buzz->setValueNotifyingHost (0.35f);
         // and the cymbals are struck a little differently every time (only if it was never set)
-        if (auto* spots = proc.apvts.getParameter ("cymbalSpots"); spots != nullptr && spots->getValue() == 0.0f)
+        if (auto* spots = proc.apvts.getParameter ("cymbalSpots"); spots != nullptr && fcmp::isZero (spots->getValue()))
             spots->setValueNotifyingHost (0.5f);
         refresh();
     }

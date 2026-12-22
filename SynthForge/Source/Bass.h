@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // Bass: from a round electric bass to a squelchy synth bass, on one set of knobs.
 // Each note is a band-limited saw and a square (the difference of two saws half a cycle apart) an octave apart
 // in feel, plus a sine an octave below (Sub), through a 24 dB low-pass (two state-variable filters) whose cutoff
@@ -61,7 +62,7 @@ struct BassVoice
         const float* k = c.knobs;
         const float sr = c.sr;
         // glide per block (smooth enough at 64 samples; the oscillators follow per block)
-        if (glideCoef > 0.0f && f0 != target)
+        if (glideCoef > 0.0f && fcmp::differs (f0, target))
         {
             const float a = 1.0f - std::pow (1.0f - glideCoef, (float) n);
             f0 = std::abs (target - f0) < 0.01f ? target : f0 + (target - f0) * a;

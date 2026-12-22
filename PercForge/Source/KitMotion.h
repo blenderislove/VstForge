@@ -1,4 +1,5 @@
 #pragma once
+#include "../../common/FloatCmp.h"
 // Cartoon motion of the drum kit: what is hit moves. Cymbals rock and wobble on their stands (the edge nearest the
 // drummer goes down, then they swing back and forth and circle a little before settling), the hi-hat rocks a
 // little, cowbell and tambourine shake, drums squash flat and bounce back taller (a rubbery squash and stretch).
@@ -131,7 +132,7 @@ struct KitMotion
     float maxTilt() const { float m = 0; for (const auto& p : parts) m = std::max (m, std::hypot (p.a, p.b)); return m; }
     float maxSquash() const { float m = 0; for (const auto& p : parts) m = std::max (m, std::abs (p.s)); return m; }
     // the posed object's bounds (in the layer), for redrawing only where it moves
-    bool partMoving (int i) const { const auto& p = parts[(size_t) i]; return p.a != 0 || p.b != 0 || p.s != 0; }
+    bool partMoving (int i) const { const auto& p = parts[(size_t) i]; return ! fcmp::isZero (p.a) || ! fcmp::isZero (p.b) || ! fcmp::isZero (p.s); }
     int numParts() const { return (int) parts.size(); }
     int partObject (int i) const { return parts[(size_t) i].obj; }
     void partBounds (int i, V3& outLo, V3& outHi) const
@@ -243,7 +244,7 @@ private:
             fr.ax = fr.tilt ? axis * (1.0f / ang) : V3 { 1, 0, 0 };
             fr.ang = ang;
             // squash s < 0 = flatter: along the axis by (1 + s), around it by (1 - s / 2) (keeps the volume)
-            fr.squash = p.s != 0.0f;
+            fr.squash = ! fcmp::isZero (p.s);
             fr.along = 1.0f + p.s;
             fr.across = 1.0f - 0.5f * p.s;
         }

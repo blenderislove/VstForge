@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../../common/FloatCmp.h"
 #if VOXCHAIN_ART
  #include "VoxArt.h"
 #endif
@@ -852,7 +853,7 @@ void VoxChainEditor::drawNoteDisplay (juce::Graphics& g, juce::Rectangle<float> 
     for (float c : { -50.0f, -25.0f, 0.0f, 25.0f, 50.0f })
     {
         const float x = bar.getX() + (c + 50.0f) / 100.0f * bar.getWidth();
-        g.fillRect (x - 0.5f, bar.getCentreY() - (c == 0.0f ? 6.0f : 3.0f), 1.0f, c == 0.0f ? 12.0f : 6.0f);
+        g.fillRect (x - 0.5f, bar.getCentreY() - (fcmp::isZero (c) ? 6.0f : 3.0f), 1.0f, fcmp::isZero (c) ? 12.0f : 6.0f);
     }
     if (heard)
     {
