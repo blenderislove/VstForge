@@ -134,6 +134,19 @@ on/off, and patch cables run between the pedals in chain order.
 **Show CPU use** (under the board) puts a small reading on each pedal: how much of one processor core it takes
 (an FX Loop includes the plugin inside it). Orange from 5 %, red from 15 %. The choice is remembered.
 
+## Synth & Lo-fi pedals
+
+- **Guitar Synth**: your guitar plays a synth. **Notes: One at a time** follows single notes (bends and slides too, Glide
+  between notes); **Chords** hears every note of a chord and gives each its own oscillator. Wave (saw, square, sine, two
+  saws), Octave, Sub, and a resonant Filter that each pick sweeps open (Sweep, Decay). Attack slows the start for swells.
+  Dry mixes your guitar back in. Put it before your amp (NAM in the FX Loop) for synth-through-amp sounds.
+- **Ring Mod**: the guitar times a sine. **Carrier: Fixed** = clangy and bell-like at any frequency; **Your note** = the
+  carrier follows what you play at the chosen interval, so it stays in tune. LFO Rate / Depth wobble the carrier.
+- **Bit Crusher**: fewer bits (grit) and a lower sample rate (aliasing), with Tone and Mix.
+- **Freeze**: holds a sound forever. **Hold**: switch it on and it holds what's ringing (or the next note you play);
+  switch it off and it fades over Fall. **Every note**: each new note replaces the held one. **Stack**: each note joins
+  the drone (three at most). Rise fades it in; play over it with Dry up.
+
 ## PLAYER: a guitarist who plays along
 
 ![PLAYER screen](../docs/screenshots/pedalforge-player.jpg)

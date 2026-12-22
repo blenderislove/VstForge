@@ -49,6 +49,10 @@ inline constexpr Switch kDefaultSwitch[pedal::kNumModules] {
     kTopper,  // slicer
     kRing,    // step filter
     kPad,     // arpeggiator
+    kStomp,   // bit crusher
+    kRing,    // ring mod
+    kSoft,    // freeze (a soft switch, like the real ones)
+    kTopper,  // guitar synth
 };
 
 // the big knobs of each type (-1: none); the wah's main control is its treadle
@@ -71,6 +75,10 @@ inline constexpr int kMain[pedal::kNumModules][3] {
     { pedal::pSlDepth,    pedal::pSlGate,      pedal::pSlSmooth },
     { pedal::pSfLow,      pedal::pSfHigh,      pedal::pSfReso },
     { pedal::pArGate,     pedal::pArDry,       pedal::pArLevel },
+    { pedal::pBcBits,     pedal::pBcRate,      pedal::pBcMix },
+    { pedal::pRmFreq,     pedal::pRmLfoDepth,  pedal::pRmMix },
+    { pedal::pFzRise,     pedal::pFzLevel,     pedal::pFzDry },
+    { pedal::pGsFilter,   pedal::pGsSweep,     pedal::pGsLevel },
 };
 
 inline int choiceCount (int p)
@@ -135,7 +143,8 @@ inline std::string label (int p)
         { "V2 Pan", "V2 PAN" }, { "Stages", "STAGE" }, { "Center", "CENTER" }, { "Manual", "MANUAL" },
         { "Spread", "SPREAD" }, { "Stereo", "STEREO" }, { "Detune", "DETUNE" }, { "Balance", "HORN" },
         { "Playing", "PLAY" }, { "Arp Level", "ARP" }, { "Ping-Pong", "P.PONG" }, { "Pattern", "PATT" },
-        { "Octaves", "OCT" },
+        { "Octaves", "OCT" }, { "Synth Level", "SYNTH" }, { "Freeze Level", "FREEZE" }, { "LFO Rate", "LFO" },
+        { "LFO Depth", "DEPTH" }, { "Carrier", "CARR" }, { "Frequency", "FREQ" }, { "Interval", "INTVL" },
     };
     const char* name = pedal::kParams[p].name;
     for (const auto& m : map) if (std::strcmp (m[0], name) == 0) return m[1];

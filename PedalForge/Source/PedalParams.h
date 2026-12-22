@@ -9,7 +9,7 @@ namespace pedal
 {
 // New modules are appended so chain orders saved by older versions keep their meaning.
 enum ModuleId { mGate, mSwell, mWah, mVibe, mPhaser, mFlanger, mChorus, mTrem, mRotary, mDelay, mReverb,
-                mPedalWah, mHarm, mLoop, mBass, mSlicer, mStepFilter, mArp, kNumModules };
+                mPedalWah, mHarm, mLoop, mBass, mSlicer, mStepFilter, mArp, mCrush, mRing, mFreeze, mSynth, kNumModules };
 // pseudo-modules for parameters that belong to the routing blocks
 inline constexpr int kSplitBlock = -2, kMergeBlock = -3;
 // lanes: where a pedal sits. Pre -> Split -> (Path A || Path B) -> Merge -> Post
@@ -42,6 +42,10 @@ inline const ModuleInfo kModules[kNumModules] {
     { "Slicer",          "SLICE",   "After the amp (chops the whole sound in time)", 0xffb3262e },
     { "Step Filter",     "STEP",    "Before or after the amp",          0xff1e8a7a },
     { "Arpeggiator",     "ARP",     "Before the amp (a clean signal works best)", 0xff4d7f9a },
+    { "Bit Crusher",     "CRUSH",   "Before or after the amp",          0xff5d6d3e },
+    { "Ring Mod",        "RING",    "Before the amp (or after for a cleaner clang)", 0xff9c3d54 },
+    { "Freeze",          "FREEZE",  "After the amp (or before it, into the amp)", 0xff4a90b8 },
+    { "Guitar Synth",    "SYNTH",   "Before the amp (a clean signal tracks best)", 0xff6c3483 },
 };
 
 enum ParamKind { kFloat, kBool, kChoice };
@@ -249,6 +253,40 @@ inline const ParamSpec kParams[] {
     { "arScale",     "Scale",          mArp, kChoice, 0, 11, 5, 0, "", SCALES },
     { "arDry",       "Dry",            mArp, kFloat, 0, 1, 0.3f, 0, "", nullptr },
     { "arLevel",     "Arp Level",      mArp, kFloat, 0, 1, 1, 0, "", nullptr },
+    { "crushOn",     "Bit Crusher On", mCrush, kBool, 0, 1, 0, 0, "", nullptr },
+    { "bcBits",      "Bits",           mCrush, kFloat, 2, 16, 6, 0, "bit", nullptr },
+    { "bcRate",      "Rate",           mCrush, kFloat, 400, 44100, 8000, 6000, "Hz", nullptr },
+    { "bcTone",      "Tone",           mCrush, kFloat, 800, 20000, 12000, 4000, "Hz", nullptr },
+    { "bcMix",       "Mix",            mCrush, kFloat, 0, 1, 1, 0, "", nullptr },
+    { "bcLevel",     "Volume",         mCrush, kFloat, -12, 12, 0, 0, "dB", nullptr },
+    { "ringOn",      "Ring Mod On",    mRing, kBool, 0, 1, 0, 0, "", nullptr },
+    { "rmCarrier",   "Carrier",        mRing, kChoice, 0, 1, 0, 0, "", "Fixed|Your note" },
+    { "rmFreq",      "Frequency",      mRing, kFloat, 20, 3000, 440, 300, "Hz", nullptr },
+    { "rmInterval",  "Interval",       mRing, kChoice, 0, 7, 2, 0, "",
+      "Unison|Octave down|Fifth up|Octave up|Octave + fifth|Two octaves up|Tritone up|Minor third up" },
+    { "rmLfoRate",   "LFO Rate",       mRing, kFloat, 0.1f, 12, 2, 2, "Hz", nullptr },
+    { "rmLfoDepth",  "LFO Depth",      mRing, kFloat, 0, 1, 0, 0, "", nullptr },
+    { "rmMix",       "Mix",            mRing, kFloat, 0, 1, 0.6f, 0, "", nullptr },
+    { "freezeOn",    "Freeze On",      mFreeze, kBool, 0, 1, 0, 0, "", nullptr },
+    { "fzMode",      "Mode",           mFreeze, kChoice, 0, 2, 0, 0, "", "Hold|Every note|Stack" },
+    { "fzRise",      "Rise",           mFreeze, kFloat, 5, 3000, 150, 300, "ms", nullptr },
+    { "fzFall",      "Fall",           mFreeze, kFloat, 20, 5000, 600, 600, "ms", nullptr },
+    { "fzTone",      "Tone",           mFreeze, kFloat, 500, 20000, 8000, 3000, "Hz", nullptr },
+    { "fzLevel",     "Freeze Level",   mFreeze, kFloat, 0, 1.5f, 0.6f, 0, "", nullptr },
+    { "fzDry",       "Dry",            mFreeze, kFloat, 0, 1, 1, 0, "", nullptr },
+    { "synthOn",     "Guitar Synth On", mSynth, kBool, 0, 1, 0, 0, "", nullptr },
+    { "gsNotes",     "Notes",          mSynth, kChoice, 0, 1, 0, 0, "", "One at a time|Chords" },
+    { "gsWave",      "Wave",           mSynth, kChoice, 0, 3, 0, 0, "", "Saw|Square|Sine|Two saws" },
+    { "gsOctave",    "Octave",         mSynth, kChoice, 0, 3, 2, 0, "", "-2|-1|0|+1" },
+    { "gsSub",       "Sub",            mSynth, kFloat, 0, 1, 0.3f, 0, "", nullptr },
+    { "gsFilter",    "Filter",         mSynth, kFloat, 100, 10000, 1500, 1200, "Hz", nullptr },
+    { "gsReso",      "Resonance",      mSynth, kFloat, 0, 1, 0.3f, 0, "", nullptr },
+    { "gsSweep",     "Sweep",          mSynth, kFloat, 0, 1, 0.5f, 0, "", nullptr },
+    { "gsDecay",     "Decay",          mSynth, kFloat, 20, 3000, 300, 300, "ms", nullptr },
+    { "gsAttack",    "Attack",         mSynth, kFloat, 1, 3000, 5, 150, "ms", nullptr },
+    { "gsGlide",     "Glide",          mSynth, kFloat, 0, 500, 0, 0, "ms", nullptr },
+    { "gsDry",       "Dry",            mSynth, kFloat, 0, 1, 0, 0, "", nullptr },
+    { "gsLevel",     "Synth Level",    mSynth, kFloat, 0, 1.5f, 1, 0, "", nullptr },
     // routing (Helix style): Split -> Path A / Path B -> Merge. module -2 = Split block, -3 = Merge block
     { "spType",      "Split Type",     kSplitBlock, kChoice, 0, 2, 0, 0, "", "Y Split|A/B Route|Crossover" },
     { "spRoute",     "Route To",       kSplitBlock, kFloat, -1, 1, 0, 0, "", nullptr },
@@ -284,6 +322,10 @@ enum ParamIndex
     pSlOn, pSlPattern, pSlRate, pSlDepth, pSlGate, pSlSmooth, pSlSwing, pSlStereo, pSlLevel,
     pSfOn, pSfPattern, pSfRate, pSfLow, pSfHigh, pSfReso, pSfGlide, pSfType, pSfDrive, pSfMix,
     pArOn, pArChord, pArPattern, pArRate, pArRange, pArGate, pArGlide, pArKey, pArScale, pArDry, pArLevel,
+    pCrushOn, pBcBits, pBcRate, pBcTone, pBcMix, pBcLevel,
+    pRingOn, pRmCarrier, pRmFreq, pRmInterval, pRmLfoRate, pRmLfoDepth, pRmMix,
+    pFreezeOn, pFzMode, pFzRise, pFzFall, pFzTone, pFzLevel, pFzDry,
+    pSynthOn, pGsNotes, pGsWave, pGsOctave, pGsSub, pGsFilter, pGsReso, pGsSweep, pGsDecay, pGsAttack, pGsGlide, pGsDry, pGsLevel,
     pSpType, pSpRoute, pSpFreq, pMgALevel, pMgAPan, pMgBLevel, pMgBPan, pMgBPhase,
     kNumParams
 };
@@ -292,7 +334,7 @@ static_assert (sizeof (kParams) / sizeof (kParams[0]) == kNumParams, "param tabl
 // the on/off switch of each module
 inline constexpr int kOnParam[kNumModules] { pGateOn, pSwellOn, pWahOn, pVibeOn, pPhaserOn, pFlangerOn,
                                              pChorusOn, pTremOn, pRotaryOn, pDelayOn, pReverbOn, pPwOn, pHmOn, pLoopOn, pBsOn,
-                                             pSlOn, pSfOn, pArOn };
+                                             pSlOn, pSfOn, pArOn, pCrushOn, pRingOn, pFreezeOn, pSynthOn };
 
 // ---------------------------------------------------------------- the board: pedal slots and splits
 // The board holds up to kMaxSlots pedals. Each slot can hold any pedal type, so a type can be used several
@@ -366,6 +408,7 @@ inline const Category kCategories[] {
     { "Filter & Wah",    { mPedalWah, mWah, -1 } },
     { "Modulation",      { mChorus, mPhaser, mFlanger, mVibe, mTrem, mRotary } },
     { "Pitch",           { mHarm, mBass, -1 } },
+    { "Synth & Lo-fi",   { mSynth, mRing, mCrush, mFreeze, -1 } },
     { "Delay & Reverb",  { mDelay, mReverb, -1 } },
     { "Rhythm & Arp",    { mSlicer, mStepFilter, mArp, -1 } },
     { "Amp & Plugins",   { mLoop, -1 } },
@@ -472,6 +515,26 @@ inline const char* inactiveReason (int i, const float* v)
         case pArScale:    return v[pArChord] < 7.5f ? "Only for the In key chords" : nullptr;
         case pArChord: case pArPattern: case pArRate: case pArRange: case pArGate: case pArGlide:
                           return v[pArLevel] <= 0.001f ? "Arp Level is 0: only the dry sound" : nullptr;
+        case pBcBits: case pBcRate: case pBcTone:
+                          return v[pBcMix] <= 0.001f ? "Mix is 0: only the dry sound" : nullptr;
+        case pRmFreq:     return v[pRmMix] <= 0.001f ? "Mix is 0: only the dry sound"
+                                 : is (pRmCarrier, 1) ? "The carrier follows the note you play (Interval sets how far up)" : nullptr;
+        case pRmInterval: return v[pRmMix] <= 0.001f ? "Mix is 0: only the dry sound"
+                                 : is (pRmCarrier, 0) ? "Only when the carrier follows your note" : nullptr;
+        case pRmLfoRate:  return v[pRmMix] <= 0.001f ? "Mix is 0: only the dry sound"
+                                 : v[pRmLfoDepth] <= 0.001f ? "LFO Depth is 0: the carrier stays put" : nullptr;
+        case pRmCarrier: case pRmLfoDepth:
+                          return v[pRmMix] <= 0.001f ? "Mix is 0: only the dry sound" : nullptr;
+        case pFzMode: case pFzRise: case pFzTone:
+                          return v[pFzLevel] <= 0.001f ? "Freeze Level is 0: nothing is held" : nullptr;
+        case pFzFall:     return v[pFzLevel] <= 0.001f ? "Freeze Level is 0: nothing is held"
+                                 : is (pFzMode, 0) ? "Hold: used when you switch the freeze off" : nullptr;
+        case pGsGlide:    return v[pGsLevel] <= 0.001f ? "Synth Level is 0: only the dry sound"
+                                 : is (pGsNotes, 1) ? "Chords: every note sounds on its own, no glide" : nullptr;
+        case pGsDecay:    return v[pGsLevel] <= 0.001f ? "Synth Level is 0: only the dry sound"
+                                 : v[pGsSweep] <= 0.001f ? "Sweep is 0: the filter doesn't move" : nullptr;
+        case pGsNotes: case pGsWave: case pGsOctave: case pGsSub: case pGsFilter: case pGsReso: case pGsSweep: case pGsAttack:
+                          return v[pGsLevel] <= 0.001f ? "Synth Level is 0: only the dry sound" : nullptr;
         case pHmV1Level:
         case pHmV1Pan:    return is (pHmV1, 0) ? "Voice 1 is off" : nullptr;
         case pHmV2Level:
@@ -491,7 +554,7 @@ struct Preset
 
 inline const std::array<int, kNumModules> kDefaultOrder { mGate, mPedalWah, mSwell, mWah, mHarm, mVibe, mPhaser, mLoop,
                                                           mFlanger, mChorus, mTrem, mRotary, mDelay, mReverb, mBass,
-                                                          mArp, mStepFilter, mSlicer };
+                                                          mArp, mStepFilter, mSlicer, mCrush, mRing, mFreeze, mSynth };
 
 inline const Preset kPresets[] {
     { "Post-amp: Tape Delay + Plate", "After the amp/cab", kDefaultOrder,
@@ -502,7 +565,7 @@ inline const Preset kPresets[] {
       "vibeOn=1 vibeSpeed=4.5 vibeIntensity=0.85 vibeMode=0 vibeLevel=2" },
     { "Gilmour Lead", "After the amp", kDefaultOrder,
       "phaserOn=1 phRate=0.25 phDepth=0.6 phFeedback=0.2 phMix=0.4 delayOn=1 dlMode=0 dlTime=440 dlFeedback=0.4 dlMix=0.3 dlTone=0.6 dlMod=0.15 reverbOn=1 rvMode=4 rvDecay=0.6 rvMix=0.25" },
-    { "Surf Spring + Trem", "After the amp", { mGate, mPedalWah, mSwell, mWah, mHarm, mVibe, mPhaser, mLoop, mFlanger, mChorus, mRotary, mDelay, mReverb, mTrem, mBass, mArp, mStepFilter, mSlicer },
+    { "Surf Spring + Trem", "After the amp", { mGate, mPedalWah, mSwell, mWah, mHarm, mVibe, mPhaser, mLoop, mFlanger, mChorus, mRotary, mDelay, mReverb, mTrem, mBass, mArp, mStepFilter, mSlicer, mCrush, mRing, mFreeze, mSynth },
       "reverbOn=1 rvMode=0 rvDecay=0.55 rvMix=0.45 rvTone=0.6 tremOn=1 trRate=6.5 trDepth=0.6 trShape=0" },
     { "Leslie Organ Rock", "After the amp", kDefaultOrder,
       "rotaryOn=1 rtSpeed=1 rtSpread=0.8 rtDrive=0.35 reverbOn=1 rvMode=1 rvDecay=0.35 rvMix=0.15" },

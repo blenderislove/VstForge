@@ -202,7 +202,10 @@ int main()
         {"Rev chamber", "reverbOn=1 rvMode=3"}, {"Rev hall", "reverbOn=1 rvMode=4"}, {"Rev cathedral", "reverbOn=1 rvMode=5"},
         {"Rev shimmer", "reverbOn=1 rvMode=6"}, {"Rev gated", "reverbOn=1 rvMode=7"}, {"Rev reverse", "reverbOn=1 rvMode=8"},
         {"Rev bloom", "reverbOn=1 rvMode=9"},
-        {"Bass -1 oct", "bsOn=1"}, {"Bass -1 oct + guitar", "bsOn=1 bsDry=1"}, {"Bass chords", "bsOn=1 bsPlaying=1"} };
+        {"Bass -1 oct", "bsOn=1"}, {"Bass -1 oct + guitar", "bsOn=1 bsDry=1"}, {"Bass chords", "bsOn=1 bsPlaying=1"},
+        {"Bit crusher", "crushOn=1"}, {"Ring mod fixed", "ringOn=1"}, {"Ring mod follow", "ringOn=1 rmCarrier=1"},
+        {"Freeze hold", "freezeOn=1"}, {"Freeze every note", "freezeOn=1 fzMode=1"},
+        {"Synth mono", "synthOn=1"}, {"Synth chords", "synthOn=1 gsNotes=1"} };
     for (auto& t : tests)
     {
         auto L = strum, R = strum; Rig r; r.preset (t[1]); r.run (L, R);

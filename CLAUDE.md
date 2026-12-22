@@ -159,6 +159,14 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   - `PluginEditor.*`: the pedalboard UI (library panel, drag and drop, tuner screen).
   - Rhythm pedals (Slicer, Step Filter, Arpeggiator): `BeatClock` + `stepAt` follow `Context::ppq` (host song position
     while playing, -1 = own time); 16-step patterns; tests in `tests/rhythmtest.cpp`.
+  - Synth & Lo-fi pedals (PedalEngine.h, shared `AttackDetect`, `polyBlep`, `Osc`): `BitCrusher` (bits as a float,
+    sample-and-hold rate, tone LP, mix, volume), `RingMod` (carrier fixed or the tracked note x interval, LFO in octaves,
+    level kept at any mix), `Freeze` (`alwaysRun`: records while off so switching on grabs what rings, else arms for the
+    next note; 0.4 s captures played as 4 random-start Hann grains per side; Hold / Every note / Stack (3 layers, older
+    ones sink x0.7 with Fall); Fall in Hold = only at switch-off), `GuitarSynth` (One at a time: PitchTracker -> osc +
+    sub, glide in pitch, amp follows the input; Chords: 49 semitone band-passes E2..E6 at ~12 kHz, local peaks not
+    explained as overtones of a lower note, up to 6 voices, sub under the lowest; shared resonant LP swept by each pick).
+    `tests/synthfxtest.cpp` measures each (levels, tones by Goertzel, chords found).
   - `tests/`: engine tests (g++ only), `tests/reference/reverb_v1` = previous reverb for A/B measurements.
 - `SynthForge/Source` (MIDI instrument, GarageBand-style sounds; see SynthForge/README.md for the pack roadmap):
   - `Models.h`: `ModelId` (Piano, Organ, Strings, Choir, Bass, Pad) and `kModels` (each model's 6 knob names + defaults).

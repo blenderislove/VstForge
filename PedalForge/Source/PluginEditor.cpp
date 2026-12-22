@@ -200,6 +200,12 @@ static juce::String displayText (int m, const float* v)
         case mStepFilter: return choiceText (pSfPattern, v).toUpperCase() + " " + choiceText (pSfRate, v);
         case mArp:     return choiceText (pArChord, v).toUpperCase().replace ("IN KEY: ", choiceText (pArKey, v) + " ")
                               + " " + choiceText (pArPattern, v).toUpperCase() + " " + choiceText (pArRate, v);
+        case mCrush:   return juce::String (v[pBcBits], 1) + " BIT " + juce::String ((int) std::lround (v[pBcRate] / 1000.0f)) + "k";
+        case mRing:    return (int) std::lround (v[pRmCarrier]) == 1 ? up (choiceText (pRmInterval, v))
+                                                                      : juce::String ((int) std::lround (v[pRmFreq])) + " HZ";
+        case mFreeze:  return up (choiceText (pFzMode, v));
+        case mSynth:   return up (choiceText (pGsWave, v)) + ((int) std::lround (v[pGsNotes]) == 1 ? " CHORDS" : "")
+                              + ((int) std::lround (v[pGsOctave]) != 2 ? " " + choiceText (pGsOctave, v) : juce::String());
         default: return {};
     }
 }

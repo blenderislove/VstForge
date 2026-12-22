@@ -107,7 +107,8 @@ int main()
         { pedal::pSlPattern, { 7, 10 } }, { pedal::pSlRate, { 1, 3 } },
         { pedal::pSfPattern, { 4 } }, { pedal::pSfRate, { 3 } },
         { pedal::pArChord, { 0, 3, 8 } }, { pedal::pArPattern, { 0, 3 } }, { pedal::pArRate, { 3 } }, { pedal::pArRange, { 0, 1 } },
-        { pedal::pArKey, { 4 } }, { pedal::pArScale, { 5 } } };
+        { pedal::pArKey, { 4 } }, { pedal::pArScale, { 5 } },
+        { pedal::pRmInterval, { 0, 2 } }, { pedal::pGsWave, { 0, 2 } }, { pedal::pGsOctave, { 1, 2 } } };
     for (int m = 0; m < pedal::kNumModules; ++m)
     {
         std::vector<int> sw, knobs;

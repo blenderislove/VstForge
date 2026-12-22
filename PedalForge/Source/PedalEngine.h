@@ -2699,6 +2699,480 @@ private:
     uint32_t rng = 12345u;
 };
 
+// ---------------------------------------------------------------- shared: a pick attack, and band-limited waves
+struct AttackDetect   // a new note: the level jumps well above its recent average, then must fall back to re-arm
+{
+    float fast = 0, slow = 0, kf = 0.1f, ks = 0.01f;
+    int holdOff = 0, gap = 1000;
+    bool armed = true;
+    void prepare (double sr) { kf = timeCoef (3.0f, sr); ks = timeCoef (80.0f, sr); gap = (int) (0.08 * sr); reset(); }
+    void reset() { fast = slow = 0; holdOff = 0; armed = true; }
+    bool push (float x)
+    {
+        const float a = std::abs (x);
+        fast += (a - fast) * kf;
+        slow += (a - slow) * ks;
+        if (! armed && fast < slow) armed = true;
+        if (holdOff > 0) { --holdOff; return false; }
+        if (armed && fast > 2.2f * slow && fast > 2e-3f) { armed = false; holdOff = gap; return true; }
+        return false;
+    }
+};
+inline float polyBlep (float t, float dt)
+{
+    if (t < dt) { t /= dt; return t + t - t * t - 1.0f; }
+    if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
+    return 0.0f;
+}
+struct Osc   // saw / square / sine / two detuned saws, phase in 0..1
+{
+    float ph = 0, ph2 = 0.37f, sub = 0;
+    float tick (int wave, float hz, double sr)
+    {
+        const float dt = std::min (0.45f, hz / (float) sr);
+        ph += dt; if (ph >= 1.0f) ph -= 1.0f;
+        float y;
+        switch (wave)
+        {
+            case 1:
+            {
+                y = ph < 0.5f ? 1.0f : -1.0f;
+                y += polyBlep (ph, dt);
+                float t2 = ph + 0.5f; if (t2 >= 1.0f) t2 -= 1.0f;
+                y -= polyBlep (t2, dt);
+                y *= 0.8f;   // a square is louder than a saw at the same peak
+                break;
+            }
+            case 2: y = std::sin (kTwoPi * ph) * 1.2f; break;
+            case 3:
+            {
+                const float dt2 = dt * 1.0081f;   // +14 cents
+                ph2 += dt2; if (ph2 >= 1.0f) ph2 -= 1.0f;
+                y = 0.6f * ((2.0f * ph - 1.0f - polyBlep (ph, dt)) + (2.0f * ph2 - 1.0f - polyBlep (ph2, dt2)));
+                break;
+            }
+            default: y = 2.0f * ph - 1.0f - polyBlep (ph, dt); break;
+        }
+        return y;
+    }
+    // a square an octave below, for the sub
+    float subTick (float hz, double sr)
+    {
+        const float dt = std::min (0.45f, 0.5f * hz / (float) sr);
+        sub += dt; if (sub >= 1.0f) sub -= 1.0f;
+        float y = sub < 0.5f ? 1.0f : -1.0f;
+        y += polyBlep (sub, dt);
+        float t2 = sub + 0.5f; if (t2 >= 1.0f) t2 -= 1.0f;
+        return 0.7f * (y - polyBlep (t2, dt));
+    }
+};
+
+// ---------------------------------------------------------------- 19. Bit crusher
+class BitCrusher : public Module
+{
+public:
+    void prepare (double s) override { sr = s; reset(); }
+    void reset() override { holdL = holdR = 0; ph = 1.0f; lpL.reset(); lpR.reset(); lastTone = -1.0f; }
+    void process (float* L, float* R, int n, const Context& c) override
+    {
+        const float q = std::exp2 (c.p[pBcBits] - 1.0f);   // levels per polarity: 6 bits = 32 steps each way
+        const float step = std::clamp (c.p[pBcRate] / (float) sr, 0.0f, 1.0f);
+        const float mix = c.p[pBcMix], gain = dbToGain (c.p[pBcLevel]);
+        if (std::abs (c.p[pBcTone] - lastTone) > 0.5f)
+        {
+            lastTone = c.p[pBcTone];
+            lpL.set (lastTone, 0.707f, sr); lpR.set (lastTone, 0.707f, sr);
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            ph += step;
+            if (ph >= 1.0f) { ph -= 1.0f; holdL = L[i]; holdR = R[i]; }   // fewer samples a second: hold each one longer
+            float lp, bp, hp;
+            lpL.process (std::round (std::clamp (holdL, -1.0f, 1.0f) * q) / q, lp, bp, hp);
+            const float wl = lp;
+            lpR.process (std::round (std::clamp (holdR, -1.0f, 1.0f) * q) / q, lp, bp, hp);
+            const float wr = lp;
+            L[i] = (L[i] + (wl - L[i]) * mix) * gain;
+            R[i] = (R[i] + (wr - R[i]) * mix) * gain;
+        }
+    }
+private:
+    double sr = 48000.0;
+    float holdL = 0, holdR = 0, ph = 1.0f, lastTone = -1.0f;
+    Svf lpL, lpR;
+};
+
+// ---------------------------------------------------------------- 20. Ring modulator
+// The guitar times a sine: fixed (clangy, out of tune on purpose) or following the note you play (metallic but in
+// tune: the carrier sits an interval above your note).
+class RingMod : public Module
+{
+public:
+    void prepare (double s) override { sr = s; tracker.prepare (s); reset(); }
+    void reset() override { tracker.reset(); phase = 0.0; lfo.phase = 0.0f; noteHz = 220.0f; hz = -1.0f; }
+    void process (float* L, float* R, int n, const Context& c) override
+    {
+        static constexpr float kRatio[8] { 1.0f, 0.5f, 1.5f, 2.0f, 3.0f, 4.0f, 1.41421356f, 1.18920712f };
+        const bool follow = (int) std::lround (c.p[pRmCarrier]) == 1;
+        const float ratio = kRatio[std::clamp ((int) std::lround (c.p[pRmInterval]), 0, 7)];
+        const float mix = c.p[pRmMix], depth = c.p[pRmLfoDepth];
+        const float k = timeCoef (12.0f, sr);
+        const float norm = 1.0f / std::sqrt ((1.0f - mix) * (1.0f - mix) + mix * mix);   // dry and ring don't add up in phase
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = 0.5f * (L[i] + R[i]);
+            if (follow && tracker.push (x) && tracker.voiced && tracker.period > 2.0f)
+                noteHz = (float) sr / tracker.period;
+            const float target = follow ? noteHz * ratio : c.p[pRmFreq];
+            hz = hz < 0.0f ? target : hz + (target - hz) * k;
+            float f = hz;
+            if (depth > 0.0f) f *= std::exp2 (depth * Lfo::sine (lfo.advance (c.p[pRmLfoRate], sr)));   // up to an octave either way
+            phase += (double) f / sr;
+            phase -= std::floor (phase);
+            const float car = std::sin ((float) (kTwoPi * phase)) * 1.41421356f;   // a sine carrier halves the power: keep the level
+            L[i] = (L[i] + (L[i] * car - L[i]) * mix) * norm;
+            R[i] = (R[i] + (R[i] * car - R[i]) * mix) * norm;
+        }
+    }
+private:
+    double sr = 48000.0, phase = 0.0;
+    PitchTracker tracker;
+    Lfo lfo;
+    float noteHz = 220.0f, hz = -1.0f;
+};
+
+// ---------------------------------------------------------------- 21. Freeze
+// Holds a sound forever: a short piece of what you played is captured and played back as overlapping grains
+// with random start points (a smooth drone, no loop click). Hold = switching it on holds what rings (or the next
+// note if nothing does); Every note = each new note replaces the held one; Stack = each note joins the drone
+// (three at most, the oldest fades). Runs itself so it can listen while off: switching on grabs what's ringing.
+class Freeze : public Module
+{
+public:
+    bool alwaysRun() const override { return true; }
+    void prepare (double s) override
+    {
+        sr = s;
+        capLen = (int) (0.4 * sr);
+        grainLen = (int) (0.18 * sr);
+        ring.assign ((size_t) capLen, 0.0f);
+        for (auto& l : layers) l.buf.assign ((size_t) capLen, 0.0f);
+        attack.prepare (sr);
+        reset();
+    }
+    void reset() override
+    {
+        std::fill (ring.begin(), ring.end(), 0.0f);
+        w = 0;
+        for (auto& l : layers) { l.gain = 0; l.target = 0; l.active = false; l.age = 0; }
+        capturing = -1; capPos = 0; captureIn = -1; armed = false; wasOn = false; dryG = 1.0f;
+        attack.reset(); lpL.reset(); lpR.reset(); lastTone = -1.0f; stamp = 0;
+    }
+    void process (float* L, float* R, int n, const Context& c) override
+    {
+        const bool on = c.p[pFreezeOn] > 0.5f;
+        const int mode = std::clamp ((int) std::lround (c.p[pFzMode]), 0, 2);
+        const float rise = 1.0f / std::max (1.0f, c.p[pFzRise] * 0.001f * (float) sr);
+        const float fall = 1.0f / std::max (1.0f, c.p[pFzFall] * 0.001f * (float) sr);
+        const float level = c.p[pFzLevel], dryTarget = on ? c.p[pFzDry] : 1.0f;
+        const float dryStep = 1.0f / (0.015f * (float) sr);
+        if (std::abs (c.p[pFzTone] - lastTone) > 0.5f)
+        {
+            lastTone = c.p[pFzTone];
+            lpL.set (lastTone, 0.707f, sr); lpR.set (lastTone, 0.707f, sr);
+        }
+        bool playing = false;
+        for (auto& l : layers) playing = playing || l.active;
+        if (! on && ! wasOn && ! playing && dryG >= 1.0f && capturing < 0)
+        {
+            // off and silent: just listen (so switching on can grab what rings); the sound passes untouched
+            for (int i = 0; i < n; ++i) { ring[(size_t) w] = 0.5f * (L[i] + R[i]); w = (w + 1) % capLen; attack.push (ring[(size_t) ((w + capLen - 1) % capLen)]); }
+            return;
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = 0.5f * (L[i] + R[i]);
+            ring[(size_t) w] = x;
+            w = (w + 1) % capLen;
+            const bool hit = attack.push (x);
+            if (on && ! wasOn)
+            {
+                // switched on: hold what's ringing now, or the next note if it's quiet
+                if (recentLevel() > 1e-4f) grabRing (mode);
+                else armed = true;
+            }
+            if (! on && wasOn)
+                for (auto& l : layers) l.target = 0.0f;   // let go: everything fades with Fall
+            wasOn = on;
+            if (on && hit && (armed || mode != 0)) { captureIn = (int) (0.05 * sr); armed = false; }   // just past the pick's click
+            if (captureIn >= 0 && --captureIn < 0) startCapture();
+            if (capturing >= 0)
+            {
+                auto& l = layers[(size_t) capturing];
+                l.buf[(size_t) capPos] = x;
+                if (++capPos >= capLen) finishCapture (mode);
+            }
+            // the held sound: grains from each layer, each layer rising and falling on its own
+            float fl = 0.0f, fr = 0.0f;
+            for (auto& l : layers)
+            {
+                if (! l.active) continue;
+                const float step = l.target > l.gain ? rise : (mode == 2 && on ? fall * 0.25f : fall);
+                l.gain = l.target > l.gain ? std::min (l.target, l.gain + step) : std::max (l.target, l.gain - step);
+                if (l.gain <= 0.0f && l.target <= 0.0f) { l.active = false; continue; }
+                float gl = 0.0f, gr = 0.0f;
+                for (int v = 0; v < kGrains; ++v)
+                {
+                    gl += grain (l.voices[(size_t) v], l, rngL);
+                    gr += grain (l.voicesR[(size_t) v], l, rngR);
+                }
+                fl += gl * l.gain;
+                fr += gr * l.gain;
+            }
+            float lp, bp, hp;
+            lpL.process (fl, lp, bp, hp); fl = lp;
+            lpR.process (fr, lp, bp, hp); fr = lp;
+            dryG = dryG < dryTarget ? std::min (dryTarget, dryG + dryStep) : std::max (dryTarget, dryG - dryStep);
+            L[i] = L[i] * dryG + fl * level;
+            R[i] = R[i] * dryG + fr * level;
+        }
+    }
+private:
+    static constexpr int kGrains = 4, kLayers = 3;
+    struct Grain { int start = 0, age = 0; };
+    struct Layer
+    {
+        std::vector<float> buf;
+        float gain = 0, target = 0;
+        bool active = false;
+        int age = 0;   // capture order (stack: the oldest goes first)
+        std::array<Grain, kGrains> voices, voicesR;
+    };
+    float grain (Grain& g, const Layer& l, uint32_t& rng)
+    {
+        if (g.age >= grainLen)
+        {
+            rng = rng * 1664525u + 1013904223u;
+            g.start = (int) ((rng >> 8) % (uint32_t) std::max (1, capLen - grainLen));
+            g.age = 0;
+        }
+        const float u = (float) g.age / (float) grainLen;
+        const float win = 0.5f - 0.5f * std::cos (kTwoPi * u);
+        const float y = l.buf[(size_t) (g.start + g.age)] * win;
+        ++g.age;
+        return y * 0.816f;   // four Hann grains at random phases add up to about the captured level
+    }
+    float recentLevel() const
+    {
+        double e = 0.0;
+        for (float v : ring) e += (double) v * v;
+        return (float) (e / (double) capLen);
+    }
+    int freeLayer()
+    {
+        for (int k = 0; k < kLayers; ++k) if (! layers[(size_t) k].active && k != capturing) return k;
+        int oldest = 0;   // all busy: reuse the oldest
+        for (int k = 1; k < kLayers; ++k) if (layers[(size_t) k].age < layers[(size_t) oldest].age) oldest = k;
+        return oldest;
+    }
+    void startCapture()
+    {
+        capturing = freeLayer();
+        capPos = 0;
+    }
+    void finishCapture (int mode)
+    {
+        auto& l = layers[(size_t) capturing];
+        activate (l, mode);
+        capturing = -1;
+    }
+    void grabRing (int mode)
+    {
+        const int k = freeLayer();
+        auto& l = layers[(size_t) k];
+        for (int i = 0; i < capLen; ++i) l.buf[(size_t) i] = ring[(size_t) ((w + i) % capLen)];
+        activate (l, mode);
+    }
+    void activate (Layer& l, int mode)
+    {
+        if (mode != 2)
+        {
+            for (auto& o : layers) if (&o != &l) o.target = 0.0f;   // hold / every note: the new one replaces
+        }
+        else
+        {
+            int active = 0;
+            for (auto& o : layers)
+                if (&o != &l && o.active && o.target > 0.0f) { ++active; o.target *= 0.7f; }   // older notes sink under the new one
+            if (active >= kLayers - 1)
+            {
+                Layer* oldest = nullptr;
+                for (auto& o : layers) if (&o != &l && o.active && o.target > 0.0f && (! oldest || o.age < oldest->age)) oldest = &o;
+                if (oldest) oldest->target = 0.0f;
+            }
+        }
+        l.active = true;
+        l.gain = 0.0f;
+        l.target = mode == 2 ? 0.7f : 1.0f;   // stacked layers a little softer, so three stay about as loud as one
+        l.age = ++stamp;
+        for (int v = 0; v < kGrains; ++v)
+        {
+            l.voices[(size_t) v] = { 0, grainLen * v / kGrains };
+            l.voicesR[(size_t) v] = { (capLen - grainLen) / 2, grainLen * v / kGrains + grainLen / 8 };
+        }
+    }
+    double sr = 48000.0;
+    int capLen = 19200, grainLen = 8640, w = 0, capturing = -1, capPos = 0, captureIn = -1, stamp = 0;
+    bool armed = false, wasOn = false;
+    float dryG = 1.0f, lastTone = -1.0f;
+    uint32_t rngL = 12345u, rngR = 67890u;
+    std::vector<float> ring;
+    std::array<Layer, kLayers> layers;
+    AttackDetect attack;
+    Svf lpL, lpR;
+};
+
+// ---------------------------------------------------------------- 22. Guitar synth
+// One at a time: the pitch tracker drives oscillators (bends and slides follow, glide between notes). Chords: a
+// bank of semitone band-pass filters (E2 .. E6) listens for every note at once; each note found (a loudest
+// neighbour, not just an overtone of a lower note) gets its own oscillator, loud as the note is. Both go through a
+// resonant low-pass that sweeps open on every pick attack.
+class GuitarSynth : public Module
+{
+public:
+    void prepare (double s) override
+    {
+        sr = s;
+        tracker.prepare (s);
+        attack.prepare (s);
+        dec = std::max (1, (int) std::lround (sr / 12000.0));
+        dsr = sr / dec;
+        aa1.set (2500.0f, 0.54f, sr); aa2.set (2500.0f, 1.31f, sr);
+        for (int k = 0; k < kBands; ++k) bands[(size_t) k].set (noteHz (kLow + k), 17.0f, dsr);
+        envK = timeCoef (8.0f, dsr);
+        reset();
+    }
+    void reset() override
+    {
+        tracker.reset(); attack.reset();
+        aa1.reset(); aa2.reset();
+        for (auto& b : bands) b.reset();
+        env.fill (0.0f); target.fill (0.0f); amp.fill (0.0f);
+        for (auto& o : oscs) o = {};
+        mono = {}; monoHz = 0.0f; monoTarget = 0.0f; inEnv = 0.0f; fenv = 0.0f; decCount = 0; pickCount = 0; filterCount = 0;
+        filter.reset(); lowest = -1;
+    }
+    void process (float* L, float* R, int n, const Context& c) override
+    {
+        static constexpr float kOct[4] { 0.25f, 0.5f, 1.0f, 2.0f };
+        const bool poly = (int) std::lround (c.p[pGsNotes]) == 1;
+        const int wave = std::clamp ((int) std::lround (c.p[pGsWave]), 0, 3);
+        const float oct = kOct[std::clamp ((int) std::lround (c.p[pGsOctave]), 0, 3)];
+        const float subLvl = c.p[pGsSub], sweep = c.p[pGsSweep], dry = c.p[pGsDry], level = c.p[pGsLevel];
+        const float q = 0.7f + 9.0f * c.p[pGsReso];
+        const float fenvK = 1.0f - std::exp (-1.0f / std::max (1.0f, c.p[pGsDecay] * 0.001f * (float) sr));
+        const float atkK = timeCoef (c.p[pGsAttack], sr), relK = timeCoef (60.0f, sr);
+        const float glideK = c.p[pGsGlide] <= 0.0f ? 1.0f : timeCoef (c.p[pGsGlide], sr);
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = 0.5f * (L[i] + R[i]);
+            if (attack.push (x)) fenv = 1.0f;   // every pick opens the filter
+            fenv -= fenv * fenvK;
+            float y = 0.0f;
+            if (! poly)
+            {
+                if (tracker.push (x) && tracker.voiced && tracker.period > 2.0f)
+                {
+                    const float hz = (float) sr / tracker.period;
+                    if (monoHz <= 0.0f) monoHz = hz;
+                    monoTarget = hz;
+                }
+                if (monoHz > 0.0f) monoHz *= std::pow (monoTarget / monoHz, glideK);   // glide in pitch, not in Hz
+                const float a = std::abs (x) * 1.4f;
+                inEnv += (a - inEnv) * (a > inEnv ? atkK : relK);
+                if (monoHz > 0.0f)
+                {
+                    const float f = monoHz * oct;
+                    y = (mono.tick (wave, f, sr) + subLvl * mono.subTick (f, sr)) * inEnv;
+                }
+            }
+            else
+            {
+                // the note bank runs at ~12 kHz; notes are picked every 32 of its samples (~2.7 ms)
+                float lp, bp, hp;
+                aa1.process (x, lp, bp, hp); float z = lp;
+                aa2.process (z, lp, bp, hp); z = lp;
+                if (++decCount >= dec)
+                {
+                    decCount = 0;
+                    for (int k = 0; k < kBands; ++k)
+                    {
+                        bands[(size_t) k].process (z, lp, bp, hp);
+                        const float a = std::abs (bp) * (1.0f / 17.0f) * 3.2f;   // band-pass peak gain is Q: back to the note's level
+                        env[(size_t) k] += (a - env[(size_t) k]) * envK;
+                    }
+                    if (++pickCount >= 32) { pickCount = 0; pickNotes(); }
+                }
+                for (int k = 0; k < kBands; ++k)
+                {
+                    float& av = amp[(size_t) k];
+                    const float t = target[(size_t) k];
+                    av += (t - av) * (t > av ? atkK : relK);
+                    if (av < 1e-5f) continue;
+                    const float f = noteHz (kLow + k) * oct;
+                    float v = oscs[(size_t) k].tick (wave, f, sr);
+                    if (k == lowest) v += subLvl * oscs[(size_t) k].subTick (f, sr);   // the sub under the lowest note only
+                    y += v * av;
+                }
+            }
+            // the filter, swept open by each pick
+            if (++filterCount >= 16 || i == 0)
+            {
+                filterCount = 0;
+                filter.set (std::min (0.45f * (float) sr, c.p[pGsFilter] * std::exp2 (5.0f * sweep * fenv)), q, sr);
+            }
+            float lp, bp, hp;
+            filter.process (y, lp, bp, hp);
+            const float out = lp * level * 0.8f;
+            L[i] = L[i] * dry + out;
+            R[i] = R[i] * dry + out;
+        }
+    }
+private:
+    static constexpr int kLow = 40, kBands = 49;   // E2 .. E6
+    static float noteHz (int midi) { return 440.0f * std::exp2 ((float) (midi - 69) / 12.0f); }
+    void pickNotes()
+    {
+        float mx = 0.0f;
+        for (float e : env) mx = std::max (mx, e);
+        std::array<bool, kBands> on {};
+        int count = 0;
+        lowest = -1;
+        for (int k = 0; k < kBands; ++k)
+        {
+            const float e = env[(size_t) k];
+            const bool peak = (k == 0 || e > env[(size_t) (k - 1)]) && (k == kBands - 1 || e >= env[(size_t) (k + 1)]);
+            bool note = peak && e > 0.003f && e > 0.12f * mx;
+            // an overtone of a note already found (octave, octave + fifth, two octaves) isn't a note of its own
+            for (int h : { 12, 19, 24, 28, 31 })
+                if (note && k - h >= 0 && on[(size_t) (k - h)] && env[(size_t) (k - h)] > 0.15f * e) note = false;
+            on[(size_t) k] = note && count < 6;
+            if (on[(size_t) k]) { ++count; if (lowest < 0) lowest = k; }
+        }
+        for (int k = 0; k < kBands; ++k) target[(size_t) k] = on[(size_t) k] ? env[(size_t) k] * 1.4f : 0.0f;
+    }
+    double sr = 48000.0, dsr = 12000.0;
+    int dec = 4, decCount = 0, pickCount = 0, filterCount = 0, lowest = -1;
+    PitchTracker tracker;
+    AttackDetect attack;
+    Svf aa1, aa2, filter;
+    std::array<Svf, kBands> bands;
+    std::array<float, kBands> env {}, target {}, amp {};
+    std::array<Osc, kBands> oscs;
+    Osc mono;
+    float monoHz = 0.0f, monoTarget = 0.0f, inEnv = 0.0f, fenv = 0.0f, envK = 0.01f;
+};
+
 inline std::unique_ptr<Module> makeModule (int type)
 {
     switch (type)
@@ -2721,6 +3195,10 @@ inline std::unique_ptr<Module> makeModule (int type)
         case mSlicer:   return std::make_unique<Slicer>();
         case mStepFilter: return std::make_unique<StepFilter>();
         case mArp:      return std::make_unique<Arpeggiator>();
+        case mCrush:    return std::make_unique<BitCrusher>();
+        case mRing:     return std::make_unique<RingMod>();
+        case mFreeze:   return std::make_unique<Freeze>();
+        case mSynth:    return std::make_unique<GuitarSynth>();
         default:        return nullptr;
     }
 }
