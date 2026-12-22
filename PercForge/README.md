@@ -259,6 +259,38 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
 It plays at the song's tempo. **Drag to track** puts exactly what you hear on a track (General MIDI notes, so it also
 works with other drum plugins); **Save MIDI...** writes it to a file.
 
+## Jam: the drummer plays along with you
+
+On the Grooves page press **Jam**, then **Listen**, and play your guitar. Send the guitar into PercForge's input (in
+REAPER: a send from the guitar track to the PercForge track, channels 1/2, the guitar track armed with monitoring on).
+The drummer listens for a couple of bars, works out the tempo, whether you play straight or with a triplet / shuffle
+feel, and the time signature (4/4, 3/4, 6/8, 5/4, 7/8 as 2+2+3 or 3+2+2, 9/8), then comes in on your next 1 with a
+style written for it (the beat generator's style when it fits). It follows you when you speed up or slow down, stops
+when you stop (silence, a muted string, or a chord left ringing for a bar and a half) and comes back in when you start
+again.
+
+- **Kick on my accents**: the kick plays where you dig in (strong strums, chugs), always with the 1.
+- **Busier when I play busier**: more notes from you = more variation and ghost notes from the drums.
+- **Live drummer**: played like a person (fills rush a little, the weaker hand softer in fast runs); off = as written.
+- **Drums early by**: your audio interface's delay (in and out). Drums late: move it right.
+- **Keep this**: remembers the groove playing (style, variation, the kick it heard, the tempo) under **Kept**, and
+  plays this style first the next time you play in this time signature. **Something else**: another style for what you
+  play, from the next 1.
+- **Kept**: **Open in beat generator** to shape it (the drummer shape, the grid below) and drag it into your song, or
+  **Add to song** to put it in the generator's song after the selected section.
+
+The jam keeps going with the PercForge window closed. While listening, the Trigger lanes are off.
+
+## The grid: add and take out hits by hand
+
+In the beat generator the notes picture is a grid: click a lane where nothing plays to add a hit (shift-click: a soft
+one), click a hit to take it out; click your own change again to undo it. A ring marks a hit you added, a cross one you
+took out. Right-click: **Add a lane for** a drum the groove doesn't use yet (cowbell, a crash...), or undo your changes
+(this section / the whole song). Changes belong to the groove or song section, stay through new variations and are
+saved with the song. Click the line above the lanes to move the play cursor.
+
+With **Say it (konnakol)** on, the drummer in the 3D view also says each syllable as he plays it.
+
 ## Humanize
 The **HUMANIZE** row on top of the Grooves page makes programmed drums feel played, live: your MIDI items are never
 changed, switch it off and they play exactly as written. It works on everything that plays the kit (MIDI items, live

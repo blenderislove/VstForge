@@ -56,6 +56,16 @@ public:
     std::function<void()> onPlay;          // the Play button: start or stop the groove
     void setPlaying (bool on) { playButton.setButtonText (on ? "Stop" : "Play groove"); }
 
+    // konnakol: the drummer says each syllable as it is played (a word over his head); id tells strokes apart
+    void say (const char* word, double id)
+    {
+        if (word == nullptr || id == sayId) return;
+        sayId = id;
+        saying = word;
+        sayStart = now();
+        repaint (sayArea.isEmpty() ? getLocalBounds() : sayArea.getSmallestIntegerContainer().expanded (4));
+    }
+
     DrumKitView()
     {
         model = baseMesh();
@@ -203,6 +213,7 @@ public:
             if (f > 0.0f) { f = juce::jmax (0.0f, f - 0.12f); any = true; }
         for (auto& v : views)
             if (! dragging && v.cacheDraft) { v.cache = {}; any = true; }
+        if (! sayArea.isEmpty() && now() - sayStart < kSayFor + 0.1) repaint (sayArea.getSmallestIntegerContainer().expanded (4));
         if (any) repaint();
     }
 
@@ -238,6 +249,7 @@ public:
         }
         drawButtons (g);
         if (! multicam && showNames) drawLabels (g, views[0].cam);
+        drawSaying (g);
         drawHoverName (g);
         if (const float f = fps.fps (now()); f >= 0.5f && g.clipRegionIntersects (fpsArea()))   // while the drummer moves
         {
@@ -410,6 +422,9 @@ private:
     unsigned hitCount = 0;
     juce::TextButton drummerButton { "Drummer" };
     bool showDrummer = true, expecting = false;
+    juce::String saying;
+    double sayStart = -10.0, sayId = -1.0;
+    juce::Rectangle<float> sayArea;
 
     static double now() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
 
@@ -1033,6 +1048,33 @@ private:
             const float w = juce::jmax (60.0f, juce::jmin (140.0f, p.disk.radius * cam.f / perc3d::len (c - cam.eye) * 2.2f));
             label (g, info[(size_t) p.spec.pad], { sx - w * 0.5f, sy - fs, w, fs * 2.0f }, fs);
         }
+    }
+
+    // the syllable just said, in a speech bubble over the drummer's head: pops in, fades out
+    static constexpr double kSayFor = 0.45;
+    void drawSaying (juce::Graphics& g)
+    {
+        const double age = now() - sayStart;
+        if (age > kSayFor || saying.isEmpty() || ! showDrummer || multicam) return;
+        float sx, sy;
+        const auto top = drummer.overHead();
+        if (! views[0].cam.project (top, sx, sy)) return;
+        const float fs = juce::jlimit (14.0f, 26.0f, (float) kitArea.getHeight() / 12.0f) * (age < 0.06 ? 0.8f + (float) age * 3.3f : 1.0f);
+        const juce::Font font (juce::FontOptions (fs, juce::Font::bold));
+        const float w = juce::GlyphArrangement::getStringWidth (font, saying) + fs * 0.9f, h = fs * 1.45f;
+        const auto box = juce::Rectangle<float> (sx - w * 0.5f, sy - h - fs * 0.6f, w, h);
+        const float alpha = (float) juce::jlimit (0.0, 1.0, (kSayFor - age) / 0.15);
+        juce::Path bubble;
+        bubble.addRoundedRectangle (box, h * 0.45f);
+        bubble.addTriangle (sx - fs * 0.3f, box.getBottom() - 1.0f, sx + fs * 0.3f, box.getBottom() - 1.0f, sx, sy - fs * 0.1f);
+        g.setColour (juce::Colours::white.withAlpha (0.92f * alpha));
+        g.fillPath (bubble);
+        g.setColour (juce::Colours::black.withAlpha (0.6f * alpha));
+        g.strokePath (bubble, juce::PathStrokeType (1.5f));
+        g.setFont (font);
+        g.setColour (juce::Colours::black.withAlpha (alpha));
+        g.drawText (saying, box, juce::Justification::centred, false);
+        sayArea = box.getUnion ({ sx - 2.0f, sy - 2.0f, 4.0f, 4.0f });
     }
 
     // the pad under the mouse, spelled out (also the rims, chokes, bell and hi-hat zones)

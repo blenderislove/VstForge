@@ -75,7 +75,25 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   (`layoutSongRows`; click a section = the shape edits it, `editingText()` says which; each section box draws its own small shape, `shapeOf`), then
   `GrooveCharacter.h`: `Radar` (drummer shape: busy = variation, ghosts, fills, swing, cymbals, loud; dashed = the style), `AxisSlider`s
   push / loose / hats, `StepChoice` fill size (the groove map was removed: the owner prefers the shape); GroovesView "Make a whole song" (9-, 12- and
-  13-field song texts still read; older ones play without part dynamics); deterministic
+  13-field song texts still read; older ones play without part dynamics); grid edits: `Settings::edits` (`GridEdit` beat/note/vel,
+  vel 0 = take out, `applyEdits` after everything in `generate`), `Settings::kickBeats`/`kickLen` = the section's own follow
+  pattern (else the shared `followPattern()`); song text 27 fields (26 = "k<len>:<beats>" or "-", 27 = "e<beat>:<note>:<vel>,..." or
+  "-"; older read without); GroovesView: a click in the notes lanes (generator only, `gridSpotAt` / `editGrid`, snapped to the
+  section style's steps) adds / takes out / undoes, right-click `gridMenu` (add a lane: `extraLanes`, undo), the header row
+  moves the cursor; tested in perctest `testGridEdits`; Jam tab (`JamView.h`, `jamMode`): the processor's `jam::Session`
+  (`JamSession.h`, ticked by the processor's 20 Hz timer, so it runs with the window closed): `Jam.h` = `Ear` (audio
+  thread: 10 ms hops of onset strength, low onsets, level from the Trigger input; trigger lanes and "follow by ear" are
+  skipped while listening), `analyse` (tempo by autocorrelation + prior, tatum, straight / triplet by how tatum strengths
+  group, bar by tatum-strength correlation incl. two-bar repeats: 4/4, 3/4, 6/8, 5/4, 7/8 223/322, 9/8, 5/8, shuffle; the
+  1 = the first note after a silence, else kept, else strongest; the grid from the last ~3.5 s), `Conductor` (comes in
+  after 2 bars and 3.5 s of a steady reading, follows drift, stops on 0.3 s of silence or no new note for 1.5 bars,
+  changes bar after 1.5 s of a new reading), `Drive` + `Lock` (audio thread: starts the queued pass on the next 1 with a
+  negative start time, keeps the groove's quarters on the heard grid via `GroovePlayer::setRate` (+ seek on big errors),
+  `early` = latency); Session: style per meter (`stylesFor`: liked for that meter, the generator's style, then the
+  list), 4-bar passes queued each loop (busy -> variation/ghosts, accents -> `kickBeats`), "Keep this" (`Kept`, user
+  settings `jamKept` / `jamLiked` / `jamKick` / `jamBusy` / `jamLive` / `jamEarly`), "Something else"; `tests/jamtest.cpp`
+  (Karplus-Strong riffs in every meter, play-along timing, drift, pause/resume, the session); konnakol bubbles: the editor
+  passes the syllable just played (`GroovesView::sayShown`) to `DrumKitView::say` (drawn over `Drummer::overHead`); deterministic
   per seed; GM notes), `Presets.h` = Drum page section / Mixer / Humanize presets as
   "id=value" strings (applied over the section's reset by `applyValues`) and e-drum `midiMaps()` (incoming note -> pad note,
   processor `noteMap`, state props `midiMap`/`midiMapName`; Learn adds an entry instead of changing the pad's note; poly aftertouch chokes; e-drum hi-hat: once CC4 is

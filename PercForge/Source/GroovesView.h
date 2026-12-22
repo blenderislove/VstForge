@@ -10,6 +10,7 @@
 #include "StepEditor.h"
 #include "FootTech.h"
 #include "GrooveCharacter.h"
+#include "JamView.h"
 
 // Reads a MIDI file: every track's note-ons in seconds, the length rounded up to whole bars
 inline std::shared_ptr<perc::GrooveSeq> loadGroove (const juce::File& f)
@@ -213,13 +214,18 @@ public:
     {
         // closing the window stops the preview, unless "Keep playing when closed": then the pass playing now repeats
         // (the next variation is made by this page)
+        if (proc.jam.listening.load()) return;   // the jam goes on with the window closed (the processor runs it)
         if (keepPlaying.getToggleState()) dropQueued();
         else proc.groovePlayer.stop();
     }
 
+    // the drummer in the 3D view says the konnakol syllables too ("Say it" on, a generated groove)
+    bool sayShown() const { return (genMode || jamMode) && sayButton.getToggleState(); }
+
     // Play / Stop: the generated groove, or the MIDI file picked in the list (also from the 3D kit's Play button)
     void togglePlay()
     {
+        if (jamMode) { proc.jam.setListening (! proc.jam.listening.load(), proc.groovePlayer); return; }
         if (proc.groovePlayer.nowPlaying() != nullptr) proc.groovePlayer.stop();
         else if (genMode) playCurrent();
         else play (list.getSelectedRow());
@@ -236,6 +242,11 @@ public:
         if (genMode && proc.hostBpm.load() > 0.0 && std::abs (proc.hostBpm.load() - genHostBpm) > 0.01)
             regenerate (false);   // the song's tempo changed (the file is written in it, also with an own tempo)
         updateQueue();
+        if (jamMode && proc.jam.current != current)
+        {
+            current = proc.jam.current;   // the jam's groove in the notes picture
+            repaint (rollRect);
+        }
         if (proc.isListening())
             followButton.setButtonText ("Stop listening (" + juce::String (proc.heardCount()) + " hits)");
     }
@@ -267,7 +278,7 @@ public:
             drawSong (g);
         }
         g.drawText (savedMessage.isNotEmpty() ? savedMessage
-                    : genMode ? juce::String()
+                    : genMode || jamMode ? juce::String()
                     : folder.isDirectory() ? folder.getFullPathName() + "   (" + juce::String (files.size()) + " MIDI files)"
                                            : juce::String ("Choose a folder with MIDI drum grooves (.mid). Subfolders are included."),
                     folderRect, juce::Justification::centredLeft, true);
@@ -298,6 +309,7 @@ public:
         auto top = r.removeFromTop (28);
         filesTab.setBounds (top.removeFromLeft (130).reduced (0, 2));
         genTab.setBounds (top.removeFromLeft (130).reduced (0, 2));
+        jamTab.setBounds (top.removeFromLeft (90).reduced (0, 2));
         top.removeFromLeft (14);
         openButton.setBounds (top.removeFromLeft (150).reduced (0, 2));
         top.removeFromLeft (6);
@@ -321,8 +333,11 @@ public:
         filter.setBounds (bar.removeFromRight (260).reduced (0, 2));
         r.removeFromTop (6);
         // the generator's settings need a fixed strip; the notes picture gets the rest
-        rollRect = genMode ? r.withTrimmedTop (genHeight() + 8) : r.removeFromBottom (juce::jmax (180, r.getHeight() * 2 / 5));
-        if (! genMode) r.removeFromBottom (6);
+        rollRect = genMode ? r.withTrimmedTop (genHeight() + 8)
+                 : jamMode ? r.withTrimmedTop (kJamHeight + 8)
+                           : r.removeFromBottom (juce::jmax (180, r.getHeight() * 2 / 5));
+        if (jamView != nullptr) jamView->setBounds (r.withHeight (kJamHeight));
+        if (! genMode && ! jamMode) r.removeFromBottom (6);
         list.setBounds (r);
         genRect = r.withHeight (genHeight());
         layoutGenerator (genRect.reduced (8));
@@ -333,6 +348,14 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (GridSpot spot; gridSpotAt (e.getPosition(), spot))
+        {
+            if (e.mods.isPopupMenu()) gridMenu (spot);
+            else editGrid (spot, e.mods.isShiftDown() ? 0.4f : 0.85f);   // shift: a soft (ghost) note
+            gridClick = true;
+            return;
+        }
+        gridClick = false;
         if (! genMode || ! songRect.contains (e.getPosition())) return;
         for (int i = 0; i < (int) song.size(); ++i)
             if (sectionRect (i).contains (e.position))
@@ -352,8 +375,9 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         // a click (not a drag) in the notes picture: the cursor goes there, and playing jumps there
-        if (dragging || e.getDistanceFromDragStart() > 6 || current == nullptr || current->length <= 0.0) return;
-        const auto lanes = rollLanes();
+        if (dragging || gridClick || e.getDistanceFromDragStart() > 6 || current == nullptr || current->length <= 0.0) return;
+        auto lanes = rollLanes();
+        if (genMode) lanes = rollRect.reduced (8).removeFromTop (16).withLeft (lanes.getX());   // the lanes edit the grid
         if (! lanes.contains (e.getMouseDownPosition())) return;
         cursorSec = juce::jlimit (0.0, current->length, (double) (e.getMouseDownX() - lanes.getX()) / lanes.getWidth() * current->length);
         if (proc.groovePlayer.nowPlaying() == current.get()) proc.groovePlayer.seek (cursorSec);
@@ -363,6 +387,7 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override
     {
         // drag the selected groove out of the picture, into the DAW
+        if (gridClick) return;
         if (rollRect.contains (e.getMouseDownPosition()) && e.getDistanceFromDragStart() > 6 && ! dragging)
             if (auto f = currentFile(); f.existsAsFile())
             {
@@ -403,7 +428,7 @@ private:
 
     void setupGenerator()
     {
-        for (auto* b : { &filesTab, &genTab })
+        for (auto* b : { &filesTab, &genTab, &jamTab })
         {
             b->setRadioGroupId (77);
             b->setClickingTogglesState (true);
@@ -411,6 +436,43 @@ private:
         }
         filesTab.onClick = [this] { if (filesTab.getToggleState()) setMode (false); };
         genTab.onClick   = [this] { if (genTab.getToggleState()) setMode (true); };
+        jamTab.setTooltip ("Jam: play your guitar and the drummer plays along (it finds your tempo and time signature)");
+        jamTab.onClick   = [this] { if (jamTab.getToggleState()) setJam(); };
+        jamView = std::make_unique<JamView> (proc, *settings);
+        addChildComponent (*jamView);
+        jamView->onOpen = [this] (const jam::Kept& k)
+        {
+            // the kept groove in the generator, on its own (not the song), at its tempo, playing
+            leaveJam();
+            gen = k.set;
+            songOn.setToggleState (false, juce::dontSendNotification);
+            ownTempo.setToggleState (true, juce::dontSendNotification);
+            tempo.setValue (k.bpm, juce::dontSendNotification);
+            updateTempoEnabled();
+            genTab.setToggleState (true, juce::dontSendNotification);
+            setMode (true);
+            showGenSettings();
+            regenerate (true);
+        };
+        jamView->onAddToSong = [this] (const jam::Kept& k)
+        {
+            leaveJam();
+            if (song.empty())
+            {
+                ownTempo.setToggleState (true, juce::dontSendNotification);
+                tempo.setValue (k.bpm, juce::dontSendNotification);
+                updateTempoEnabled();
+            }
+            const int at = songSel < 0 ? (int) song.size() : songSel + 1;
+            song.insert (song.begin() + at, k.set);
+            songSel = at;
+            gen = k.set;
+            songOn.setToggleState (true, juce::dontSendNotification);
+            genTab.setToggleState (true, juce::dontSendNotification);
+            setMode (true);
+            showGenSettings();
+            regenerate (true);
+        };
 
         // your own styles (the step editor) are a user setting, like the last generator settings
         beatgen::userStylesFromText (settings->getValue ("userStyles").toStdString());
@@ -646,6 +708,15 @@ private:
         const bool startGen = settings->getBoolValue ("genMode", files.isEmpty());
         (startGen ? genTab : filesTab).setToggleState (true, juce::dontSendNotification);
         genMode = startGen;
+        if (proc.jam.listening.load())   // jamming with the window closed: back on the Jam tab
+        {
+            jamTab.setToggleState (true, juce::dontSendNotification);
+            genMode = false;
+            jamMode = true;
+            current = proc.jam.current;
+            showMode();
+            return;
+        }
         if (auto playing = proc.playingGroove())
             adopt (playing);   // it kept playing with the window closed: show it, don't restart it
         else if (genMode)
@@ -744,8 +815,28 @@ private:
         tempo.setAlpha (ownTempo.getToggleState() ? 1.0f : 0.45f);
     }
 
+    // the Jam tab: the drummer listens and plays along; the preview stops (the jam uses the same player)
+    void setJam()
+    {
+        dropQueued();
+        proc.groovePlayer.stop();
+        genMode = false;
+        jamMode = true;
+        current = proc.jam.current;
+        savedMessage.clear();
+        resized();
+        repaint();
+    }
+    void leaveJam()
+    {
+        if (! jamMode) return;
+        jamMode = false;
+        proc.jam.setListening (false, proc.groovePlayer);
+    }
+
     void setMode (bool generator)
     {
+        leaveJam();
         genMode = generator;
         settings->setValue ("genMode", generator);
         settings->saveIfNeeded();
@@ -762,9 +853,12 @@ private:
         for (auto* c : charControls()) c->setVisible (genMode && inView (c));
         moreButton.setVisible (genMode);
         stepEditor.setVisible (genMode && editing);
-        sayButton.setVisible (genMode && ! editing);
+        sayButton.setVisible ((genMode || jamMode) && ! editing);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &filter, &openButton, &revealButton, &autoPlay })
-            c->setVisible (! genMode);
+            c->setVisible (! genMode && ! jamMode);
+        if (jamView != nullptr) jamView->setVisible (jamMode);
+        for (juce::Component* c : std::initializer_list<juce::Component*> { &playButton, &loopButton, &dragHandle, &saveButton })
+            c->setVisible (! jamMode);
         dragHandle.repaint();
     }
 
@@ -973,6 +1067,7 @@ private:
         saveGenSettings();
 
         const auto& style = beatgen::styleOf (playingSong() ? song[0].style : gen.style);
+        if (! beatgen::isUserStyle (gen.style)) proc.jam.generatorStyle = gen.style;   // the jam plays it when it fits
         genHostBpm = proc.hostBpm.load();
         genBpm = ownTempo.getToggleState() ? tempo.getValue() : genHostBpm > 0.0 ? genHostBpm : (double) style.bpm;
         const auto hits = playingSong() ? beatgen::generateSong (song) : beatgen::generate (gen);
@@ -1360,6 +1455,107 @@ private:
     juce::var getDragSourceDescription (const juce::SparseSet<int>&) override { return {}; }
 
     static constexpr int kLabelW = 110;
+    std::vector<int> rollNotes() const
+    {
+        std::vector<int> notes;
+        if (current == nullptr) return notes;
+        for (const auto& e : current->events)
+            if (std::find (notes.begin(), notes.end(), e.note) == notes.end()) notes.push_back (e.note);
+        if (genMode)
+            for (int n : extraLanes)
+                if (std::find (notes.begin(), notes.end(), n) == notes.end()) notes.push_back (n);
+        std::sort (notes.begin(), notes.end(), std::greater<int>());
+        return notes;
+    }
+    // the notes area as drawn (without the konnakol lane under it)
+    juce::Rectangle<int> rollNoteArea() const
+    {
+        auto r = rollLanes();
+        if (current != nullptr && sayButton.getToggleState()
+            && std::any_of (current->events.begin(), current->events.end(), [] (const perc::GrooveSeq::Event& e) { return e.say != nullptr; }))
+            r.removeFromBottom (18);
+        return r;
+    }
+
+    // ---- the grid: click a lane to add a hit there, click a hit to take it out (the beat generator's grooves)
+    struct GridSpot { int section = -1; double beat = 0.0, step = 0.25, secStart = 0.0; int note = 0; };
+    std::vector<beatgen::Settings> shownSections() const { return playingSong() ? song : std::vector<beatgen::Settings> { gen }; }
+    bool gridSpotAt (juce::Point<int> p, GridSpot& spot) const
+    {
+        if (! genMode || editing || current == nullptr || current->length <= 0.0) return false;
+        const auto area = rollNoteArea();
+        const auto notes = rollNotes();
+        if (! area.contains (p) || notes.empty()) return false;
+        const float laneH = (float) area.getHeight() / (float) notes.size();
+        spot.note = notes[(size_t) juce::jlimit (0, (int) notes.size() - 1, (int) ((float) (p.y - area.getY()) / laneH))];
+        const double beatAbs = (double) (p.x - area.getX()) / area.getWidth() * current->length * current->bpm / 60.0;
+        const auto secs = shownSections();
+        double at = 0.0;
+        for (int i = 0; i < (int) secs.size(); ++i)
+        {
+            const double len = beatgen::lengthBeats (secs[(size_t) i]);
+            if (beatAbs < at + len || i + 1 == (int) secs.size())
+            {
+                const auto& st = beatgen::styleOf (secs[(size_t) i].style);
+                spot.section = i;
+                spot.secStart = at;
+                spot.step = beatgen::barQuarters (st) / st.steps;
+                spot.beat = juce::jlimit (0.0, len - spot.step, std::round ((beatAbs - at) / spot.step) * spot.step);
+                return true;
+            }
+            at += len;
+        }
+        return false;
+    }
+    // add or take out: a hit there goes (or an added one is undone); an empty place gets one (or a taken-out one comes back)
+    void editGrid (const GridSpot& spot, float velocity)
+    {
+        auto& set = playingSong() ? song[(size_t) spot.section] : gen;
+        auto& ed = set.edits;
+        const double near = 0.5 * spot.step;
+        auto here = [&] (const beatgen::GridEdit& x) { return x.note == spot.note && std::abs (x.beat - spot.beat) < near; };
+        const double secPerBeat = 60.0 / current->bpm;
+        const bool sounding = std::any_of (current->events.begin(), current->events.end(), [&] (const perc::GrooveSeq::Event& e)
+        {
+            return e.note == spot.note && std::abs (e.time / secPerBeat - (spot.secStart + spot.beat)) < near;
+        });
+        const auto mine = std::find_if (ed.begin(), ed.end(), here);
+        if (mine != ed.end()) ed.erase (mine);                         // undo your own change there
+        else ed.push_back ({ spot.beat, spot.note, sounding ? 0.0f : velocity });
+        if (playingSong() && spot.section == songSel) gen.edits = ed;
+        if (playingSong() && juce::isPositiveAndBelow (songSel, (int) song.size()) && spot.section != songSel)
+            song[(size_t) songSel] = gen;   // regenerate() writes gen into the selected section: keep it as it is
+        regenerate (false);
+    }
+    void gridMenu (const GridSpot& spot)
+    {
+        juce::PopupMenu m, lanes;
+        const int noteField = perc::fieldIndex ("note");
+        const auto have = rollNotes();
+        for (int pad = 0; pad < perc::kNumPads; ++pad)
+        {
+            const int note = (int) proc.apvts.getRawParameterValue (PercForgeProcessor::paramId (pad, noteField))->load();
+            if (std::find (have.begin(), have.end(), note) == have.end())
+                lanes.addItem (1000 + note, proc.getPadName (pad));
+        }
+        m.addSubMenu ("Add a lane for", lanes);
+        const auto secs = shownSections();
+        const bool any = std::any_of (secs.begin(), secs.end(), [] (const beatgen::Settings& x) { return ! x.edits.empty(); });
+        m.addItem (1, playingSong() ? "Undo my grid changes in this section" : "Undo my grid changes", spot.section >= 0 && ! secs[(size_t) spot.section].edits.empty());
+        if (playingSong()) m.addItem (2, "Undo my grid changes in the whole song", any);
+        m.showMenuAsync (juce::PopupMenu::Options(), [this, spot] (int r)
+        {
+            if (r >= 1000) { extraLanes.push_back (r - 1000); repaint (rollRect); return; }
+            if (r == 1 && spot.section >= 0)
+            {
+                (playingSong() ? song[(size_t) spot.section] : gen).edits.clear();
+                if (playingSong() && spot.section == songSel) gen.edits.clear();
+            }
+            if (r == 2) { for (auto& x : song) x.edits.clear(); gen.edits.clear(); }
+            if (r == 1 || r == 2) regenerate (false);
+        });
+    }
+
     juce::Rectangle<int> rollLanes() const
     {
         auto r = rollRect.reduced (8);
@@ -1390,15 +1586,13 @@ private:
         head.setRight (footKey.getX() - 6);
         g.setColour (Colours::text);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
-        g.drawText (genMode ? genInfo()
+        g.drawText (jamMode ? "Jam: " + juce::String (proc.jam.styleName()) + ", " + juce::String (current->bpm, 0) + " BPM"
+                    : genMode ? genInfo()
                             : currentFile().getFileNameWithoutExtension() + "   " + juce::String (current->bpm, 0) + " BPM, "
                                   + juce::String (current->bars) + (current->bars == 1 ? " bar" : " bars") + "     drag this onto a track",
                     head, juce::Justification::centredLeft, true);
-        // lanes: the notes used, low (kick) at the bottom
-        std::vector<int> notes;
-        for (const auto& e : current->events)
-            if (std::find (notes.begin(), notes.end(), e.note) == notes.end()) notes.push_back (e.note);
-        std::sort (notes.begin(), notes.end(), std::greater<int>());
+        // lanes: the notes used (and lanes you added to put hits in), low (kick) at the bottom
+        const std::vector<int> notes = rollNotes();
         const int labelW = kLabelW;
         // konnakol: a lane under the notes with what is said on each stroke (generated grooves only)
         const bool spoken = sayButton.getToggleState()
@@ -1435,6 +1629,35 @@ private:
             const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (at / current->length);
             g.setColour (Colours::outline);
             g.drawVerticalLine ((int) x, (float) lanes.getY(), (float) lanes.getBottom());
+        }
+        // the generator's grid: a faint line per step (click a lane to add a hit, a hit to take it out), and your
+        // changes: a ring round a hit you added, a cross where you took one out
+        if (genMode && ! editing)
+        {
+            const double toX = (double) lanes.getWidth() / (current->length * current->bpm / 60.0);   // px per quarter
+            double at = 0.0;
+            for (const auto& sec : shownSections())
+            {
+                const auto& st = beatgen::styleOf (sec.style);
+                const double step = beatgen::barQuarters (st) / st.steps, len = beatgen::lengthBeats (sec);
+                if (step * toX >= 5.0)
+                {
+                    g.setColour (Colours::text.withAlpha (0.05f));
+                    for (double b = at; b < at + len - 1e-9; b += step)
+                        g.drawVerticalLine (lanes.getX() + (int) (b * toX), (float) lanes.getY(), (float) lanes.getBottom());
+                }
+                for (const auto& ed : sec.edits)
+                {
+                    const auto it = std::find (notes.begin(), notes.end(), ed.note);
+                    if (it == notes.end()) continue;
+                    const float x = (float) (lanes.getX() + (at + ed.beat) * toX), y = (float) lanes.getY() + laneH * (float) (it - notes.begin()) + laneH * 0.5f;
+                    const float rr = juce::jlimit (3.0f, 7.0f, laneH * 0.45f);
+                    g.setColour (Colours::accent);
+                    if (ed.vel > 0.0f) g.drawEllipse (x - rr + 1.0f, y - rr, rr * 2.0f, rr * 2.0f, 1.5f);
+                    else { g.drawLine (x - rr, y - rr, x + rr, y + rr, 1.5f); g.drawLine (x - rr, y + rr, x + rr, y - rr, 1.5f); }
+                }
+                at += len;
+            }
         }
         for (const auto& e : current->events)
         {
@@ -1572,7 +1795,12 @@ private:
     juce::TextButton saveButton { "Save MIDI..." };
     // beat generator
     static constexpr int kBarChoices[] { 1, 2, 4, 8, 12, 16, 24, 32 };
-    juce::TextButton filesTab { "My MIDI files" }, genTab { "Beat generator" };
+    juce::TextButton filesTab { "My MIDI files" }, genTab { "Beat generator" }, jamTab { "Jam" };
+    bool jamMode = false;
+    std::unique_ptr<JamView> jamView;
+    std::vector<int> extraLanes;   // empty lanes added to the notes picture (to click hits into)
+    bool gridClick = false;
+    static constexpr int kJamHeight = 196;
     juce::ComboBox styleBox, barsBox, fillBox, fillLenBox, cymBox, feelBox, sameBox, varyBox, partBox, stopsBox;
     juce::ToggleButton liveButton { "Live drummer" };
     juce::ToggleButton dynamicsButton { "Part dynamics" }, perDrum { "Drag: one track per drum" };

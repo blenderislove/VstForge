@@ -10,6 +10,7 @@
 #include "Humanizer.h"
 #include "Presets.h"
 #include "Trigger.h"
+#include "JamSession.h"
 #include <map>
 
 // A plugin on a mixer bus (an outboard compressor, a tape machine, a TONE3000 capture ...). The audio thread only ever
@@ -222,6 +223,8 @@ public:
     std::shared_ptr<perc::SampleSet> getSampleSet (int pad) const { return liveSets[(size_t) pad]; }
     // Grooves page: a MIDI file played on the kit (the editor owns the sequences, see GroovesView.h)
     perc::GroovePlayer groovePlayer;
+    // Jam: the drummer listens to the Trigger input (your guitar) and plays along (JamSession.h; ticked by the timer)
+    jam::Session jam;
     std::atomic<double> hostBpm { 0.0 };   // the song's tempo (0 = the host has none), for the beat generator
     // the processor keeps every sequence handed to the player until the audio thread has let go of it
     void playGroove (std::shared_ptr<perc::GrooveSeq> seq, double fromSeconds = 0.0)
@@ -234,7 +237,7 @@ public:
     {
         for (const auto& sq : grooveKeep)
             if (sq.get() == groovePlayer.nowPlaying()) return sq;
-        return nullptr;
+        return jam.find (groovePlayer.nowPlaying());   // or the jam's
     }
     int editorPage = -1;   // the page shown when the window was closed (message thread)
     void queueGroove (std::shared_ptr<perc::GrooveSeq> seq)   // plays from the next loop on

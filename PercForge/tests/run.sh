@@ -6,6 +6,8 @@ mkdir -p bin
 CXX="${CXX:-g++}"
 "$CXX" -std=c++17 -O2 -Wall -Wextra -I../Source -I../../common perctest.cpp -o bin/perctest
 ./bin/perctest
+"$CXX" -std=c++17 -O2 -Wall -Wextra -I../Source -I../../common jamtest.cpp -o bin/jamtest
+./bin/jamtest
 "$CXX" -std=c++17 -O2 -Wall -Wextra -pthread -I../Source -I../../common kit3dtest.cpp -o bin/kit3dtest
 ./bin/kit3dtest
 "$CXX" -std=c++17 -O2 -Wall -Wextra -pthread -I../Source -I../../common drummertest.cpp -o bin/drummertest

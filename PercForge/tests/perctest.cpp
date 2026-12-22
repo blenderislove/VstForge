@@ -1458,6 +1458,32 @@ static void testHatPedal()
 // foot techniques from the kicks' timing: gallop pair = heel-toe slide, very fast double kick = swivel on each foot,
 // soft spaced kicks = heel down, the rest heel up
 // the drummer's character (the Grooves page's map and shape): each axis does what it says, the defaults change nothing
+// hand edits on the grid and a section's own kick: applied after everything, kept in the song text
+static void testGridEdits()
+{
+    using namespace beatgen;
+    Settings s;
+    s.style = 0; s.bars = 2; s.seed = 5; s.live = false;
+    const auto plain = generate (s);
+    auto has = [] (const std::vector<Hit>& hs, int note, double beat) {
+        return std::any_of (hs.begin(), hs.end(), [&] (const Hit& h) { return h.note == note && std::abs (h.beat - beat) < 0.1; });
+    };
+    check (has (plain, kSnare, 1.0), "grid edits: the plain groove has a snare on 2");
+    s.edits = { { 1.0, kSnare, 0.0f }, { 2.75, kCowbell, 0.9f } };
+    const auto edited = generate (s);
+    check (! has (edited, kSnare, 1.0) && has (edited, kCowbell, 2.75), "grid edits: snare on 2 taken out, a cowbell added");
+    check (edited.size() == plain.size(), "grid edits: nothing else changed", (double) edited.size() - (double) plain.size());
+    s.follow = true; s.kickBeats = { 0.0, 1.5, 2.5 }; s.kickLen = 4.0;
+    const auto kicked = generate (s);
+    check (has (kicked, kKick, 1.5) && has (kicked, kKick, 6.5), "own kick: follows the section's pattern in every bar");
+    const auto back = songFromText (songToText ({ s, Settings() }));
+    check (back.size() == 2 && back[0].edits.size() == 2 && std::abs (back[0].edits[1].beat - 2.75) < 1e-3 && back[0].edits[1].note == kCowbell
+           && back[0].kickBeats.size() == 3 && std::abs (back[0].kickLen - 4.0) < 1e-6 && back[1].edits.empty() && back[1].kickBeats.empty(),
+           "grid edits + own kick survive the song text");
+    // a 25-field song (before) still reads
+    check (songFromText ("0 4 4 1 0.300 -1.000 0 1 1 1 0 0 0 0 1 0 0 1 0.00 0.00 -1.00 -1.00 0.00 0.00 0.00;").size() == 1, "older song text still reads");
+}
+
 static void testCharacter()
 {
     using namespace beatgen;
@@ -1578,6 +1604,7 @@ int main()
 {
     testFootTech();
     testCharacter();
+    testGridEdits();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();

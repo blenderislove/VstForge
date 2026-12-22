@@ -542,6 +542,9 @@ inline int cymbalNote (int c, int styleCymbal)
     return c <= 0 || c >= kNumCymbals ? styleCymbal : n[c];
 }
 
+// a hit added (vel > 0) or taken out (vel 0) by hand on the groove's grid: quarters from the section's start
+struct GridEdit { double beat; int note; float vel; };
+
 struct Settings
 {
     int style = 0;
@@ -571,6 +574,11 @@ struct Settings
     float push = 0.0f;      // -1 laid back .. 1 pushed (0 = `feel`)
     float loose = 0.0f;     // -1 machine tight .. 1 loose: how far the hands wander in time and level
     float hats = 0.0f;      // -1 closed tight .. 1 open and washy
+    // the kick this section follows (with `follow`): note starts in quarters, repeating every kickLen; empty = the
+    // shared followPattern() (from a MIDI file or heard). Jam grooves keep the accents they heard here.
+    std::vector<double> kickBeats;
+    double kickLen = 0.0;
+    std::vector<GridEdit> edits;   // hits added / taken out by hand, applied after everything else
 };
 
 inline const char* crescendoName (float c)
@@ -717,6 +725,24 @@ inline double lengthBeats (const Settings& s)
     return barQuarters (styleOf (s.style)) * std::clamp (s.bars, 1, 256);
 }
 
+// hand edits on the grid: a removal takes out that drum within half a step of the place (however the drummer
+// shifted it), an addition puts a hit there unless that drum already plays it
+inline void applyEdits (std::vector<Hit>& out, const std::vector<GridEdit>& edits, double stepBeats, double totalBeats)
+{
+    if (edits.empty()) return;
+    const double near = 0.5 * stepBeats;
+    for (const auto& e : edits)
+    {
+        if (e.beat < -1e-9 || e.beat >= totalBeats) continue;
+        auto same = [&] (const Hit& h) { return h.note == e.note && std::abs (h.beat - e.beat) < near; };
+        if (e.vel <= 0.0f)
+            out.erase (std::remove_if (out.begin(), out.end(), same), out.end());
+        else if (std::none_of (out.begin(), out.end(), same))
+            out.push_back ({ e.beat, e.note, std::clamp (e.vel, 1.0f / 127.0f, 1.0f) });
+    }
+    std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
+}
+
 // The groove: hits sorted by time, all inside 0 .. lengthBeats
 inline std::vector<Hit> generate (const Settings& set)
 {
@@ -798,9 +824,10 @@ inline std::vector<Hit> generate (const Settings& set)
             }
         }
         // the kick follows the band: its note starts on this style's grid (the pattern loops)
-        if (set.follow && ! followPattern().beats.empty() && followPattern().length > 0.0)
+        const FollowPattern own { set.kickBeats, set.kickLen };
+        const FollowPattern& fp = set.kickBeats.empty() ? followPattern() : own;
+        if (set.follow && ! fp.beats.empty() && fp.length > 0.0)
         {
-            const auto& fp = followPattern();
             h.erase (std::remove_if (h.begin(), h.end(), [] (const StepHit& x) { return x.note == kKick; }), h.end());
             const double barStart = bar * barLen;
             for (double rep = std::floor ((barStart - stepBeats) / fp.length) * fp.length; rep < barStart + barLen; rep += fp.length)
@@ -1469,6 +1496,7 @@ inline std::vector<Hit> generate (const Settings& set)
     }
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
     if (set.live) playWithLimbs (out, totalBeats, set.seed);
+    applyEdits (out, set.edits, stepBeats, totalBeats);
     return out;
 }
 
@@ -1547,6 +1575,25 @@ inline std::string songToText (const std::vector<Settings>& sections)
                        (double) x.crescendo, (double) x.loud, (double) x.ghosts, (double) x.cymbals, (double) x.push, (double) x.loose,
                        (double) x.hats);
         t += buf;
+        t.pop_back();   // the ';' comes after the kick and the edits
+        // 26: the section's own kick ("k<len>:<beat>,<beat>" or "-"), 27: hand edits ("e<beat>:<note>:<vel>,..." or "-")
+        std::string k = "-", e = "-";
+        if (! x.kickBeats.empty())
+        {
+            std::snprintf (buf, sizeof (buf), "k%.4f:", x.kickLen);
+            k = buf;
+            for (size_t i = 0; i < x.kickBeats.size(); ++i) { std::snprintf (buf, sizeof (buf), i ? ",%.4f" : "%.4f", x.kickBeats[i]); k += buf; }
+        }
+        if (! x.edits.empty())
+        {
+            e = "e";
+            for (size_t i = 0; i < x.edits.size(); ++i)
+            {
+                std::snprintf (buf, sizeof (buf), "%s%.4f:%d:%.3f", i ? "," : "", x.edits[i].beat, x.edits[i].note, (double) x.edits[i].vel);
+                e += buf;
+            }
+        }
+        t += " " + k + " " + e + ";";
     }
     return t;
 }
@@ -1585,6 +1632,54 @@ inline std::vector<Settings> songFromText (const std::string& t)
             x.push = std::clamp (x.push, -1.0f, 1.0f);
             x.loose = std::clamp (x.loose, -1.0f, 1.0f);
             x.hats = std::clamp (x.hats, -1.0f, 1.0f);
+            // fields 26 and 27 (older songs have none): the section's own kick and the hand edits
+            std::vector<std::string> tok;
+            {
+                const std::string sec = t.substr (pos, end - pos);
+                size_t a = 0;
+                while (a < sec.size())
+                {
+                    while (a < sec.size() && sec[a] == ' ') ++a;
+                    size_t b = a;
+                    while (b < sec.size() && sec[b] != ' ') ++b;
+                    if (b > a) tok.push_back (sec.substr (a, b - a));
+                    a = b;
+                }
+            }
+            for (size_t i = 25; i < tok.size(); ++i)
+            {
+                const std::string& w = tok[i];
+                if (w.size() > 1 && w[0] == 'k')
+                {
+                    const size_t c = w.find (':');
+                    x.kickLen = std::atof (w.substr (1, c - 1).c_str());
+                    for (size_t a = c + 1; c != std::string::npos && a < w.size();)
+                    {
+                        size_t b = w.find (',', a);
+                        if (b == std::string::npos) b = w.size();
+                        x.kickBeats.push_back (std::atof (w.substr (a, b - a).c_str()));
+                        a = b + 1;
+                    }
+                    if (x.kickLen <= 0.0) x.kickBeats.clear();
+                }
+                else if (w.size() > 1 && w[0] == 'e')
+                {
+                    for (size_t a = 1; a < w.size();)
+                    {
+                        size_t b = w.find (',', a);
+                        if (b == std::string::npos) b = w.size();
+                        GridEdit g { 0.0, 0, 0.0f };
+                        double beat = 0.0, vel = 0.0;
+                        if (std::sscanf (w.substr (a, b - a).c_str(), "%lf:%d:%lf", &beat, &g.note, &vel) == 3)
+                        {
+                            g.beat = beat;
+                            g.vel = (float) std::clamp (vel, 0.0, 1.0);
+                            if (x.edits.size() < 4096) x.edits.push_back (g);
+                        }
+                        a = b + 1;
+                    }
+                }
+            }
             out.push_back (x);
         }
         pos = end + 1;

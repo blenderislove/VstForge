@@ -596,6 +596,19 @@ void PercForgeEditor::timerCallback()
                 if (d >= -0.1 && d < 0.8) ahead.push_back (d);
             }
             std::sort (ahead.begin(), ahead.end());
+            // konnakol (with "Say it" on): the syllable of the stroke just played, said over the drummer's head
+            if (grooves.sayShown())
+            {
+                const perc::GrooveSeq::Event* said = nullptr;
+                for (const auto& e : seq->events)
+                {
+                    if (e.time > pos) break;
+                    if (e.say != nullptr && pos - e.time < 0.3) said = &e;
+                }
+                if (pos < lastSayPos) ++sayLoop;   // the loop came round: the same strokes are said again
+                lastSayPos = pos;
+                if (said != nullptr) kitView.say (said->say, said->time + 100000.0 * sayLoop);
+            }
         }
         kitView.expectKicks (ahead);
     }

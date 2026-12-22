@@ -238,6 +238,7 @@ void PercForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     humanizer.prepare (sampleRate);
     for (auto& t : trigLanes) t.prepare (sampleRate);
     for (auto& t : listenLanes) t.prepare (sampleRate);
+    jam.ear.prepare (sampleRate);
     listenSr = sampleRate;
     for (auto& bp : busPlugs) bp.prepare (sampleRate, samplesPerBlock);
     updateLatency();
@@ -620,6 +621,8 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
     {
         std::array<perc::GroovePlayer::Hit, 512> grooveHits;
+        if (jam.listening.load())   // the jam keeps the groove on the tempo it hears (the ear has heard this block)
+            jam.drive.process (groovePlayer, (double) jam.ear.total.load() - numSamples, numSamples, getSampleRate());
         const int numGrooveHits = groovePlayer.collect (getSampleRate(), numSamples, grooveHits.data(), (int) grooveHits.size());
         for (int i = 0; i < numGrooveHits && ne < (int) evs.size(); ++i)
             evs[(size_t) ne++] = { grooveHits[(size_t) i].offset, 0, grooveHits[(size_t) i].note, grooveHits[(size_t) i].velocity };
@@ -713,9 +716,24 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 int PercForgeProcessor::collectTriggers (juce::AudioBuffer<float>& buffer, int numSamples)
 {
     listenCount = 0;
+    const bool jamming = jam.listening.load();
     if (getBusCount (true) == 0 || ! getBus (true, 0)->isEnabled())
+    {
+        // the jam's clock keeps running on silence
+        if (jamming)
+        {
+            static const float zeros[256] {};
+            for (int i = 0; i < numSamples; i += 256) jam.ear.process (zeros, nullptr, juce::jmin (256, numSamples - i));
+        }
         return 0;
+    }
     auto in = getBusBuffer (buffer, true, 0);
+    if (jamming)
+    {
+        // your playing goes to the jam's ear only (the trigger lanes would play drums on every strum)
+        jam.ear.process (in.getReadPointer (0), in.getNumChannels() > 1 ? in.getReadPointer (1) : nullptr, numSamples);
+        return 0;
+    }
     int found = 0;
     if (listening.load())
     {
@@ -792,6 +810,7 @@ perc::HumanRole PercForgeProcessor::humanRole (const perc::Humanizer::Event& e) 
 
 void PercForgeProcessor::timerCallback()
 {
+    jam.tick (groovePlayer, getSampleRate() > 0.0 ? getSampleRate() : 48000.0);
     {
         // bus plugins of a project that was opened on another thread: plugins are created on this one
         juce::ValueTree pending;

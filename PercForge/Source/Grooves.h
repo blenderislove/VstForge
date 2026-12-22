@@ -36,6 +36,11 @@ public:
     const GrooveSeq* nowPlaying() const { return acked.load(); }   // what the audio thread uses (nullptr = stopped)
     double position() const          { return shownPos.load(); }
     const GrooveSeq* requested() const { return startRequest.load() ? pending.load() : nullptr; }
+    // speed (1 = as written): the jam keeps the groove on the tempo it hears. play() from a negative time = start later.
+    void setRate (double r)          { rate.store (std::isfinite (r) ? std::clamp (r, 0.25, 4.0) : 1.0); }
+    // audio thread: where it is (seconds of the groove) and what it plays
+    double timeNow() const           { return t; }
+    const GrooveSeq* audioSeq() const { return cur; }
 
     // audio thread: the groove's notes that fall in the next n samples
     int collect (double sr, int n, Hit* out, int maxHits)
@@ -43,22 +48,23 @@ public:
         if (stopRequest.exchange (false)) { cur = nullptr; acked.store (nullptr); }
         if (startRequest.exchange (false)) { cur = pending.load(); jump (startAt.load()); acked.store (cur); }
         if (const double s = seekTo.exchange (-1.0); s >= 0.0) jump (s);
-        if (cur == nullptr || cur->length <= 0.0)
+        if (cur == nullptr || cur->length <= 0.0 || sr <= 0.0)
             return 0;
         int count = 0;
         double start = t;
-        const double dur = n / sr;
+        const double r = rate.load();
+        const double dur = n / sr * r;
         int offset = 0;
-        while (true)
+        for (int passes = 0; passes < 64; ++passes)   // (a groove shorter than a block loops several times in it)
         {
-            const double end = std::min (start + (dur - offset / sr), cur->length);
+            const double end = std::min (start + (dur - offset / sr * r), cur->length);
             while (idx < cur->events.size() && cur->events[idx].time < end)
             {
                 const auto& e = cur->events[idx++];
                 if (e.time >= start && count < maxHits)
-                    out[count++] = { std::clamp (offset + (int) ((e.time - start) * sr), 0, n - 1), e.note, e.velocity };
+                    out[count++] = { std::clamp (offset + (int) ((e.time - start) / r * sr), 0, n - 1), e.note, e.velocity };
             }
-            const int used = offset + (int) std::lround ((end - start) * sr);
+            const int used = offset + (int) std::lround ((end - start) / r * sr);
             if (end < cur->length || used >= n)
             {
                 t = end;
@@ -89,7 +95,7 @@ private:
     std::atomic<double> startAt { 0.0 }, seekTo { -1.0 };
     std::atomic<const GrooveSeq*> pending { nullptr }, acked { nullptr }, next { nullptr };
     std::atomic<bool> startRequest { false }, stopRequest { false }, loop { true };
-    std::atomic<double> shownPos { 0.0 };
+    std::atomic<double> shownPos { 0.0 }, rate { 1.0 };
     const GrooveSeq* cur = nullptr;
     double t = 0.0;
     size_t idx = 0;

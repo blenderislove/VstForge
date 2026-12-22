@@ -495,6 +495,10 @@ private:
         return false;
     }
 
+public:
+    // just over the head (where the konnakol syllables are said)
+    V3 overHead() const { return P.head + P.headUp * 0.2f; }
+private:
     float hatTargetAngle() const { return deg (3.0f + 20.0f * (1.0f - hatClosed)); }
 
     void pose (double now, float dt)
