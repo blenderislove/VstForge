@@ -486,6 +486,24 @@ private:
                              "(one hit, the crash grabbed, a pickup), stop-time (a hit on every 1), band hits, or pushes (the crash on "
                              "the last \"and\" before every 4th bar). In a song, a section before a chorus builds up by itself");
         for (int i = 0; i < 4; ++i) timeFeelBox.addItem (beatgen::feelName (i), i + 1);
+        {
+            // polyrhythms: in three groups, as they work differently
+            const auto& pr = beatgen::polyrhythms();
+            polyBox.addItem ("No polyrhythm", 1);
+            const char* heads[] { "Tuplets: n even strokes over m beats", "Groupings: accents running across the bar line",
+                                  "Polymeter: the drum's own bar, sliding against the others" };
+            for (int kind = 0; kind < 3; ++kind)
+            {
+                polyBox.addSectionHeading (heads[kind]);
+                for (int i = 1; i < (int) pr.size(); ++i)
+                    if (pr[(size_t) i].kind == kind) polyBox.addItem (pr[(size_t) i].name, i + 1);
+            }
+            polyBox.setTooltip ("A cross-rhythm: one drum plays against the style while the rest keeps time. Tuplets (3 over 4, "
+                                "5 over 4 ...) spread their strokes evenly, off the grid; groupings put an accent every 3, 5 or 7 "
+                                "steps until it comes round to the 1 again; a polymeter loops the drum's own part in a shorter bar");
+            for (int v = 0; v < beatgen::kNumPolyVoices; ++v) polyVoiceBox.addItem (juce::String ("on: ") + beatgen::polyVoiceName (v), v + 1);
+            polyVoiceBox.setTooltip ("Which drum plays the polyrhythm (its usual part makes way)");
+        }
         for (int i = 0; i < 5; ++i) crescBox.addItem (beatgen::crescendoName (kCresc[i]), i + 1);
         crescBox.setTooltip ("Over this groove (or song section): play gradually harder, or gradually softer");
         timeFeelBox.setTooltip ("Where the drums sit against the beat: laid back (the snare a little late, hip hop, soul, reggae), "
@@ -650,7 +668,7 @@ private:
             readGenSettings();
             regenerate (true);
         };
-        for (auto* b : { &barsBox, &fillBox, &fillLenBox, &cymBox, &feelBox, &sameBox, &varyBox, &partBox, &stopsBox, &timeFeelBox, &crescBox }) b->onChange = changed;
+        for (auto* b : { &barsBox, &fillBox, &fillLenBox, &cymBox, &feelBox, &sameBox, &varyBox, &partBox, &stopsBox, &timeFeelBox, &crescBox, &polyBox, &polyVoiceBox }) b->onChange = changed;
         dynamicsButton.onClick = changed;
         liveButton.onClick = changed;
         liveButton.setTooltip ("Plays like a person: fills rush a touch, choruses push ahead, verses sit back, and the "
@@ -737,7 +755,7 @@ private:
 
     std::vector<juce::Component*> genControls()
     {
-        return { &styleBox, &editSteps, &partBox, &wholeSong, &barsBox, &fillBox, &fillLenBox, &feelBox, &sameBox, &varyBox, &cymBox, &crashStart, &variation, &swing, &newButton, &surpriseButton, &stopsBox, &dynamicsButton, &liveButton, &crescBox, &timeFeelBox, &followButton, &perDrum,
+        return { &styleBox, &editSteps, &partBox, &wholeSong, &barsBox, &fillBox, &fillLenBox, &feelBox, &sameBox, &varyBox, &cymBox, &crashStart, &variation, &swing, &newButton, &surpriseButton, &stopsBox, &dynamicsButton, &liveButton, &crescBox, &timeFeelBox, &followButton, &perDrum, &polyBox, &polyVoiceBox,
                  &ownTempo, &tempo, &eachLoop, &songOn, &addSection, &removeSection, &moveLeft, &moveRight, &clearSong };
     }
 
@@ -787,6 +805,11 @@ private:
         followButton.setBounds (row35.removeFromLeft (200).reduced (0, 1));
         perDrum.setBounds (row35.removeFromRight (205));
         followRect = row35.withTrimmedLeft (8);
+        r.removeFromTop (8);
+        auto row36 = r.removeFromTop (26);
+        polyBox.setBounds (row36.removeFromLeft (260).reduced (0, 1));
+        row36.removeFromLeft (10);
+        polyVoiceBox.setBounds (row36.removeFromLeft (190).reduced (0, 1));
         r.removeFromTop (8);
         layoutSongRows (r);
     }
@@ -877,6 +900,9 @@ private:
         dynamicsButton.setToggleState (gen.dynamics, juce::dontSendNotification);
         liveButton.setToggleState (gen.live, juce::dontSendNotification);
         timeFeelBox.setSelectedId (juce::jlimit (0, 3, gen.feel) + 1, juce::dontSendNotification);
+        polyBox.setSelectedId (gen.poly + 1, juce::dontSendNotification);
+        polyVoiceBox.setSelectedId (gen.polyVoice + 1, juce::dontSendNotification);
+        polyVoiceBox.setEnabled (gen.poly > 0);
         {
             int best = 0;
             for (int i = 0; i < 5; ++i) if (std::abs (kCresc[i] - gen.crescendo) < std::abs (kCresc[best] - gen.crescendo)) best = i;
@@ -911,6 +937,9 @@ private:
         gen.dynamics = dynamicsButton.getToggleState();
         gen.live = liveButton.getToggleState();
         gen.feel = juce::jlimit (0, 3, timeFeelBox.getSelectedId() - 1);
+        gen.poly = juce::jlimit (0, (int) beatgen::polyrhythms().size() - 1, polyBox.getSelectedId() - 1);
+        gen.polyVoice = juce::jlimit (0, beatgen::kNumPolyVoices - 1, polyVoiceBox.getSelectedId() - 1);
+        polyVoiceBox.setEnabled (gen.poly > 0);
         gen.crescendo = kCresc[juce::jlimit (0, 4, crescBox.getSelectedId() - 1)];
         gen.cymbal = juce::jmax (0, cymBox.getSelectedId() - 1);
         gen.crashStart = crashStart.getToggleState();
@@ -1804,7 +1833,7 @@ private:
     juce::ToggleButton liveButton { "Live drummer" };
     juce::ToggleButton dynamicsButton { "Part dynamics" }, perDrum { "Drag: one track per drum" };
     juce::ToggleButton sayButton { "Say it (konnakol)" };
-    juce::ComboBox timeFeelBox, crescBox;
+    juce::ComboBox timeFeelBox, crescBox, polyBox, polyVoiceBox;
     static constexpr float kCresc[] { 0.0f, 0.5f, 1.0f, -0.5f, -1.0f };
     juce::TextButton followButton { "Kick follows the band..." };
     juce::Rectangle<int> followRect;
@@ -2041,7 +2070,7 @@ private:
                                     (juce::Component*) &eachLoop, (juce::Component*) &editSteps, (juce::Component*) &songOn, (juce::Component*) &addSection,
                                     (juce::Component*) &removeSection, (juce::Component*) &moveLeft, (juce::Component*) &moveRight,
                                     (juce::Component*) &clearSong, (juce::Component*) &wholeSong, (juce::Component*) &dynamicsButton,
-                                    (juce::Component*) &liveButton })
+                                    (juce::Component*) &liveButton, (juce::Component*) &polyBox, (juce::Component*) &polyVoiceBox })
             if (c == k) return true;   // in every view
         const bool mapOnly = c == &radar || c == &pushAxis || c == &looseAxis || c == &hatsAxis
                           || c == &fillSizeStep || c == &drummerBox;
@@ -2211,8 +2240,15 @@ private:
         body.removeFromBottom (8);
         radar.setBounds (body.removeFromLeft (juce::jmin (440, body.getWidth() / 2)));
         body.removeFromLeft (14);
-        const int rowH = juce::jlimit (18, 28, (body.getHeight() - 3 * 8) / 4);
-        body = body.withSizeKeepingCentre (body.getWidth(), 4 * rowH + 3 * 8);
+        const int rowH = juce::jlimit (18, 28, (body.getHeight() - 4 * 8) / 5);
+        body = body.withSizeKeepingCentre (body.getWidth(), 5 * rowH + 4 * 8);
+        {
+            auto polyRow = body.removeFromBottom (rowH);
+            body.removeFromBottom (8);
+            polyBox.setBounds (polyRow.removeFromLeft (polyRow.getWidth() * 3 / 5).reduced (0, 1));
+            polyRow.removeFromLeft (8);
+            polyVoiceBox.setBounds (polyRow.reduced (0, 1));
+        }
         for (juce::Component* c : { (juce::Component*) &pushAxis, (juce::Component*) &looseAxis,
                                     (juce::Component*) &hatsAxis, (juce::Component*) &fillSizeStep })
         {
@@ -2232,7 +2268,7 @@ private:
     double queuedBpm = 120.0;
     std::vector<beatgen::Settings> queuedSong;
     // the song
-    static constexpr int kGenHeight = 272;
+    static constexpr int kGenHeight = 306;
     std::vector<beatgen::Settings> song;
     int songSel = -1;
     juce::ToggleButton songOn { "Play the song" };

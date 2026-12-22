@@ -546,6 +546,43 @@ inline int cymbalNote (int c, int styleCymbal)
 // a hit added (vel > 0) or taken out (vel 0) by hand on the groove's grid: quarters from the section's start
 struct GridEdit { double beat; int note; float vel; };
 
+// Polyrhythms: one drum plays a cross-rhythm against the style (the rest of the kit keeps the style's time).
+//  tuplets:   n hits spread evenly over m beats, again every m beats (3 over 2, 5 over 4, ...): exact, off the grid
+//  groupings: an accent every n sixteenths / eighths, running on across the bar lines until it comes round
+//  polymeter: the drum's own line from the style, but its bar is n steps long, so it slides against the others
+struct Polyrhythm { const char* name; int kind; int n; double m; };   // kind 0 tuplet, 1 grouping, 2 polymeter
+enum PolyKind { kTuplet = 0, kGrouping = 1, kPolymeter = 2 };
+inline const std::vector<Polyrhythm>& polyrhythms()
+{
+    // index 0 = none; append only (the index is saved in songs)
+    static const std::vector<Polyrhythm> p {
+        { "None", kTuplet, 0, 0.0 },
+        { "3 over 2 (hemiola)", kTuplet, 3, 2.0 },
+        { "3 over 4", kTuplet, 3, 4.0 },
+        { "4 over 3", kTuplet, 4, 3.0 },
+        { "5 over 4", kTuplet, 5, 4.0 },
+        { "7 over 4", kTuplet, 7, 4.0 },
+        { "2 over 3", kTuplet, 2, 3.0 },
+        { "5 over 3", kTuplet, 5, 3.0 },
+        { "Dotted eighths (3s in 16ths)", kGrouping, 3, 0.25 },
+        { "5s in 16ths", kGrouping, 5, 0.25 },
+        { "7s in 16ths", kGrouping, 7, 0.25 },
+        { "Dotted quarters (3s in 8ths)", kGrouping, 3, 0.5 },
+        { "5s in 8ths", kGrouping, 5, 0.5 },
+        { "Polymeter: a bar of 3 beats", kPolymeter, 3, 1.0 },
+        { "Polymeter: a bar of 5 beats", kPolymeter, 5, 1.0 },
+        { "Polymeter: a bar of 7 eighths", kPolymeter, 7, 0.5 },
+    };
+    return p;
+}
+// which drum plays it
+inline const char* polyVoiceName (int v)
+{
+    static const char* n[] { "Ride bell", "Cowbell", "Hi-hat", "Ride", "Kick", "Snare (cross-stick)", "Toms", "China" };
+    return n[std::clamp (v, 0, 7)];
+}
+constexpr int kNumPolyVoices = 8;
+
 struct Settings
 {
     int style = 0;
@@ -580,6 +617,8 @@ struct Settings
     std::vector<double> kickBeats;
     double kickLen = 0.0;
     std::vector<GridEdit> edits;   // hits added / taken out by hand, applied after everything else
+    int poly = 0;                  // polyrhythms() index, 0 = none
+    int polyVoice = 0;             // polyVoiceName(): the drum that plays it
 };
 
 inline const char* crescendoName (float c)
@@ -741,6 +780,87 @@ inline void applyEdits (std::vector<Hit>& out, const std::vector<GridEdit>& edit
         else if (std::none_of (out.begin(), out.end(), same))
             out.push_back ({ e.beat, e.note, std::clamp (e.vel, 1.0f / 127.0f, 1.0f) });
     }
+    std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
+}
+
+// the cross-rhythm: the chosen drum's own hits make way, then it plays the polyrhythm (not over a fill, not in a
+// count-in); the first stroke of each cycle is accented, so you hear where it comes round
+inline void addPolyrhythm (std::vector<Hit>& out, const Settings& set, const Style& st, double totalBeats, double stepBeats)
+{
+    const auto& all = polyrhythms();
+    if (set.poly <= 0 || set.poly >= (int) all.size() || set.part == kCountIn) return;
+    const auto& pr = all[(size_t) set.poly];
+    const int voice = std::clamp (set.polyVoice, 0, kNumPolyVoices - 1);
+    static const int notes[] { kBell, kCowbell, kHat, kRide, kKick, kSide, kTomHi, kChina };
+    const int note = notes[voice];
+    const double barLen = barQuarters (st);
+    const int bars = std::clamp (set.bars, 1, 256);
+    // where fills play (the end of a fill bar): the cross-rhythm leaves them alone
+    const double fillLen[] { 1.0, 2.0, barLen, 0.5, 0.25 };
+    std::vector<std::pair<double, double>> fills;
+    for (int bar = 0; bar < bars; ++bar)
+    {
+        bool fill = set.fillEvery > 0 && (bar + 1) % set.fillEvery == 0;
+        if (set.part == kVerse || set.part == kIntro) fill = bar == bars - 1 && (set.fillEvery > 0 || set.part == kIntro);
+        if (fill) fills.push_back ({ (bar + 1) * barLen - std::min (barLen, fillLen[std::clamp (set.fillLength, 0, 4)]), (bar + 1) * barLen });
+    }
+    auto inFill = [&fills] (double b) { for (const auto& f : fills) if (b >= f.first - 1e-9 && b < f.second) return true; return false; };
+    // the drum's own part makes way (outside fills): a cross-stick replaces the backbeat snare too
+    auto mine = [&] (const Hit& h)
+    {
+        if (inFill (h.beat)) return false;
+        if (voice == 6) return h.note == kTomHi || h.note == kTomMid || h.note == kFloor;
+        if (voice == 5) return h.note == kSide;
+        if (voice == 2) return h.note == kHat || h.note == kOpenHat || h.note == kHalfOpen || h.note == kPedal;
+        if (voice == 3 || voice == 0) return h.note == kRide || h.note == kBell;
+        return h.note == note;
+    };
+    // the polymeter keeps the drum's own line, so read it before it goes
+    std::vector<std::pair<double, float>> own;
+    if (pr.kind == kPolymeter)
+        for (const auto& h : out) if (mine (h) && h.beat < pr.n * pr.m - 1e-9) own.push_back ({ h.beat, h.vel });
+    out.erase (std::remove_if (out.begin(), out.end(), mine), out.end());
+
+    std::vector<Hit> add;
+    static const int toms[] { kTomHi, kTomMid, kFloor };
+    auto put = [&] (double b, float vel, int i)
+    {
+        if (b < -1e-9 || b >= totalBeats - 1e-9 || inFill (b)) return;
+        add.push_back ({ b, voice == 6 ? toms[i % 3] : note, vel });
+    };
+    if (pr.kind == kTuplet)
+    {
+        // n even strokes over m beats, cycle after cycle from the section's start
+        for (double c = 0.0; c < totalBeats - 1e-9; c += pr.m)
+            for (int i = 0; i < pr.n; ++i)
+                put (c + pr.m * i / pr.n, i == 0 ? 0.9f : 0.68f, i);
+    }
+    else if (pr.kind == kGrouping)
+    {
+        // an accent every n steps; the step between gets a soft stroke on hats / ride / bell (the grid shows through)
+        const double step = pr.m;
+        int i = 0;
+        for (double b = 0.0; b < totalBeats - 1e-9; b += step, ++i)
+        {
+            const bool accent = i % pr.n == 0;
+            const bool timeKeeper = voice == 0 || voice == 2 || voice == 3;
+            if (accent) put (b, std::fmod (b, barLen) < 1e-9 ? 0.92f : 0.84f, i / pr.n);
+            else if (timeKeeper) put (b, 0.42f, i);
+        }
+    }
+    else
+    {
+        // the drum's first n steps of the style, looped every n steps (no line there: a stroke on each beat of it)
+        const double len = pr.n * pr.m;
+        if (own.empty())
+            for (int i = 0; i < pr.n; ++i) own.push_back ({ i * pr.m, i == 0 ? 0.88f : 0.66f });
+        int k = 0;
+        for (double c = 0.0; c < totalBeats - 1e-9; c += len, ++k)
+            for (size_t i = 0; i < own.size(); ++i)
+                put (c + own[i].first, i == 0 ? std::max (own[i].second, 0.85f) : own[i].second, k);
+    }
+    (void) stepBeats;
+    out.insert (out.end(), add.begin(), add.end());
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
 }
 
@@ -1497,6 +1617,7 @@ inline std::vector<Hit> generate (const Settings& set)
     }
     std::stable_sort (out.begin(), out.end(), [] (const Hit& a, const Hit& b) { return a.beat < b.beat; });
     if (set.live) playWithLimbs (out, totalBeats, set.seed);
+    addPolyrhythm (out, set, st, totalBeats, stepBeats);
     applyEdits (out, set.edits, stepBeats, totalBeats);
     return out;
 }
@@ -1594,7 +1715,10 @@ inline std::string songToText (const std::vector<Settings>& sections)
                 e += buf;
             }
         }
-        t += " " + k + " " + e + ";";
+        // 28: the polyrhythm ("p<index>:<voice>" or "-")
+        std::string pz = "-";
+        if (x.poly > 0) { std::snprintf (buf, sizeof (buf), "p%d:%d", x.poly, x.polyVoice); pz = buf; }
+        t += " " + k + " " + e + " " + pz + ";";
     }
     return t;
 }
@@ -1662,6 +1786,15 @@ inline std::vector<Settings> songFromText (const std::string& t)
                         a = b + 1;
                     }
                     if (x.kickLen <= 0.0) x.kickBeats.clear();
+                }
+                else if (w.size() > 1 && w[0] == 'p')
+                {
+                    int pi = 0, pv = 0;
+                    if (std::sscanf (w.c_str() + 1, "%d:%d", &pi, &pv) == 2)
+                    {
+                        x.poly = std::clamp (pi, 0, (int) polyrhythms().size() - 1);
+                        x.polyVoice = std::clamp (pv, 0, kNumPolyVoices - 1);
+                    }
                 }
                 else if (w.size() > 1 && w[0] == 'e')
                 {

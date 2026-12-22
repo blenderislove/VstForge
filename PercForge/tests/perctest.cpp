@@ -1484,6 +1484,37 @@ static void testGridEdits()
     check (songFromText ("0 4 4 1 0.300 -1.000 0 1 1 1 0 0 0 0 1 0 0 1 0.00 0.00 -1.00 -1.00 0.00 0.00 0.00;").size() == 1, "older song text still reads");
 }
 
+// polyrhythms: tuplets off the grid, groupings across the bar line, a polymeter sliding against the bar
+static void testPolyrhythms()
+{
+    using namespace beatgen;
+    Settings s;
+    s.style = 0; s.bars = 4; s.seed = 9; s.live = false; s.fillEvery = 0;
+    auto beatsOf = [] (const std::vector<Hit>& hs, int note) { std::vector<double> b; for (const auto& h : hs) if (h.note == note) b.push_back (h.beat); return b; };
+    auto find = [] (const char* name) { for (int i = 0; i < (int) polyrhythms().size(); ++i) if (std::string (polyrhythms()[(size_t) i].name) == name) return i; return 0; };
+    s.poly = find ("5 over 4"); s.polyVoice = 0;   // ride bell
+    auto b = beatsOf (generate (s), kBell);
+    bool even = b.size() == 20;
+    for (size_t i = 0; even && i < b.size(); ++i) even = std::abs (b[i] - 0.8 * (double) i) < 1e-6;
+    check (even, "polyrhythm 5 over 4: five even bell strokes a bar, off the grid", (double) b.size());
+    s.poly = find ("Dotted eighths (3s in 16ths)"); s.polyVoice = 1;   // cowbell
+    const auto hs = generate (s);
+    int accents = 0, onBar = 0;
+    for (const auto& h : hs) if (h.note == kCowbell) { ++accents; if (std::abs (std::fmod (h.beat, 4.0)) < 1e-6) ++onBar; }
+    check (accents == (int) std::ceil (16.0 / 0.75) && onBar == 2, "polyrhythm 3s in 16ths: an accent every 3 sixteenths, back on the 1 every 3 bars", accents);
+    s.poly = find ("Polymeter: a bar of 3 beats"); s.polyVoice = 4;   // kick
+    const auto k = beatsOf (generate (s), kKick);
+    bool cycles = ! k.empty();
+    for (double x : k) cycles = cycles && std::any_of (k.begin(), k.end(), [x] (double y) { return x + 3.0 >= 16.0 - 1e-9 || std::abs (y - (x + 3.0)) < 1e-6; });
+    check (cycles, "polymeter: the kick's line repeats every 3 beats against the 4/4 bar", (double) k.size());
+    s.poly = find ("3 over 2 (hemiola)"); s.polyVoice = 2; s.fillEvery = 4; s.fillLength = 1;   // hats; a 2-beat fill in bar 4
+    const auto withFill = generate (s);
+    check (std::none_of (withFill.begin(), withFill.end(), [] (const Hit& h) { return h.note == kHat && h.beat >= 14.0 - 1e-9; }),
+           "polyrhythm: the fill keeps its place");
+    const auto back = songFromText (songToText ({ s }));
+    check (back.size() == 1 && back[0].poly == s.poly && back[0].polyVoice == 2, "polyrhythm survives the song text");
+}
+
 static void testCharacter()
 {
     using namespace beatgen;
@@ -1605,6 +1636,7 @@ int main()
     testFootTech();
     testCharacter();
     testGridEdits();
+    testPolyrhythms();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();

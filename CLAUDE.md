@@ -77,8 +77,12 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   push / loose / hats, `StepChoice` fill size (the groove map was removed: the owner prefers the shape); GroovesView "Make a whole song" (9-, 12- and
   13-field song texts still read; older ones play without part dynamics); grid edits: `Settings::edits` (`GridEdit` beat/note/vel,
   vel 0 = take out, `applyEdits` after everything in `generate`), `Settings::kickBeats`/`kickLen` = the section's own follow
-  pattern (else the shared `followPattern()`); song text 27 fields (26 = "k<len>:<beats>" or "-", 27 = "e<beat>:<note>:<vel>,..." or
-  "-"; older read without); GroovesView: a click in the notes lanes (generator only, `gridSpotAt` / `editGrid`, snapped to the
+  pattern (else the shared `followPattern()`); song text 28 fields (26 = "k<len>:<beats>" or "-", 27 = "e<beat>:<note>:<vel>,..." or
+  "-", 28 = "p<poly>:<voice>" or "-"; older read without); polyrhythms: `Settings::poly` (index into `polyrhythms()`, append
+  only: tuplets n over m beats, groupings of n steps across bar lines, polymeter = the voice's own line looped in n steps)
+  + `polyVoice` (`polyVoiceName`), `addPolyrhythm` after `playWithLimbs` (the voice's own hits outside fills make way;
+  no count-in), GroovesView `polyBox` / `polyVoiceBox` in both views; perctest `testPolyrhythms`; exact float compares go
+  through `common/FloatCmp.h` (`fcmp::isZero/same/differs`: the builds use JUCE's -Wfloat-equal); GroovesView: a click in the notes lanes (generator only, `gridSpotAt` / `editGrid`, snapped to the
   section style's steps) adds / takes out / undoes, right-click `gridMenu` (add a lane: `extraLanes`, undo), the header row
   moves the cursor; tested in perctest `testGridEdits`; Jam tab (`JamView.h`, `jamMode`): the processor's `jam::Session`
   (`JamSession.h`, ticked by the processor's 20 Hz timer, so it runs with the window closed): `Jam.h` = `Ear` (audio

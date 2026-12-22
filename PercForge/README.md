@@ -259,6 +259,21 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
 It plays at the song's tempo. **Drag to track** puts exactly what you hear on a track (General MIDI notes, so it also
 works with other drum plugins); **Save MIDI...** writes it to a file.
 
+## Polyrhythms
+
+In the beat generator (next to Fill size, and under **More settings**) pick a **polyrhythm** and the drum that plays
+it (**on:** ride bell, cowbell, hi-hat, ride, kick, cross-stick, toms, china). That drum's usual part makes way and it
+plays against the style while the rest of the kit keeps time. Fills keep their place; a count-in has none.
+
+- **Tuplets**: n even strokes over m beats, again and again: 3 over 2 (hemiola), 3 over 4, 4 over 3, 5 over 4,
+  7 over 4, 2 over 3, 5 over 3. Exactly even, off the grid.
+- **Groupings**: an accent every 3, 5 or 7 sixteenths (or 3 / 5 eighths: dotted quarters), running on across the
+  bar lines until it comes back round to the 1 (on hats, ride or bell the steps between are played softly).
+- **Polymeter**: the drum's own part from the style, looped in a shorter bar (3 or 5 beats, 7 eighths), so it slides
+  against the others (the kick in 3 over a 4/4 groove).
+
+Each song section has its own, saved with the song.
+
 ## Jam: the drummer plays along with you
 
 On the Grooves page press **Jam**, then **Listen**, and play your guitar. Send the guitar into PercForge's input (in
