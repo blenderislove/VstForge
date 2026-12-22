@@ -1243,6 +1243,39 @@ void PlayerView::heard (const guitar::Heard& h, double t)
             soloMode = true;
             playNote (h.midi);
             break;
+        case Heard::Bend:
+            player.bend (h.bend, t);
+            if (h.bend > 0.0f)
+            {
+                // a wide one is a bend, a small one (that comes and goes) vibrato
+                technique = h.bend >= 0.7f ? "bend +" + juce::String (h.bend, 1) : juce::String ("vibrato");
+                techniqueT = t;
+            }
+            break;
+        case Heard::Legato:
+        {
+            if (! soloMode && t - lastChordT < 1.2) break;   // inside a chord: not a solo note
+            if (h.midi < tuning.open[0] || h.midi == lastNote) break;
+            // the same string: up = hammer-on, down = pull-off; steps coming quickly one after another = a slide
+            const bool quick = t - lastLegatoT < 0.16 && std::abs (h.midi - lastNote) <= 2;
+            technique = quick ? "slide" : h.midi > lastNote ? "hammer-on" : "pull-off";
+            techniqueT = t;
+            lastLegatoT = t;
+            const auto f = fingering::forNoteOnString (h.midi, noteString, base, tuning);
+            base = f.base;
+            noteString = f.lowestString();
+            lastNote = h.midi;
+            pressed = f;
+            pressedT = t;
+            player.fret (f, t, true, true);
+            chordName = chords::kNoteNames[h.midi % 12];
+            break;
+        }
+        case Heard::Muted:
+            player.palmMute (t);
+            technique = "palm mute";
+            techniqueT = t;
+            break;
     }
 }
 
@@ -1418,6 +1451,14 @@ void PlayerView::paint (juce::Graphics& g)
     g.setColour (Colours::accent);
     g.setFont (font (30.0f, true));
     g.drawText (chordName.isEmpty() ? juce::String ("Play!") : chordName, info.removeFromTop (40), juce::Justification::centredLeft);
+    // the technique heard last (bend, vibrato, hammer-on, ...), fading out over two seconds
+    const float techAlpha = juce::jlimit (0.0f, 1.0f, 1.0f - (float) (now() - techniqueT - 0.5) / 1.5f);
+    if (technique.isNotEmpty() && techAlpha > 0.0f)
+    {
+        g.setColour (Colours::accent.withAlpha (0.85f * techAlpha));
+        g.setFont (font (15.0f, true));
+        g.drawText (technique, info.removeFromTop (20), juce::Justification::centredLeft);
+    }
     if (chordName.isEmpty()) return;
     const auto& f = shape;
     if (soloMode) return;

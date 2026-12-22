@@ -11,11 +11,15 @@ namespace guitar
 {
 struct Heard
 {
-    enum Type { Stroke, Note, Chord, NotChord } type = Stroke;
+    // Bend: the note pushed up (bend = semitones above the fretted note, 0 = let go; vibrato is a wobbling bend);
+    // Legato: a new note with no pick attack (hammer-on, pull-off, a step of a slide); Muted: the last stroke died
+    // within ~0.1 s (palm mute)
+    enum Type { Stroke, Note, Chord, NotChord, Bend, Legato, Muted } type = Stroke;
     double t = 0.0;     // when (the caller's clock, seconds)
     float vel = 0.0f;   // Stroke: how hard, 0..1
     int midi = -1;      // Note: the note; Chord: the lowest note heard
     int root = -1, pcs = 0;
+    float bend = 0.0f;  // Bend: semitones above the fretted note
     std::string name;
 };
 
@@ -39,6 +43,8 @@ public:
         holdOff = 0;
         pendingA = pendingB = -1;
         strokeDue = -1;
+        refNote = -1; offFrames = pendingSteps = 0; pendingNear = -1; leftAt = -1; bendSent = 0.0f;
+        muteAt = muteEnd = muteFrom = -1;
     }
 
     // new samples, the last one heard at tEnd; what was heard goes to out (in time order)
@@ -67,10 +73,19 @@ public:
                 tracker.restart();
                 pendingA = count + (int) (0.2 * rate);    // read the chord once it rings
                 pendingB = count + (int) (0.55 * rate);   // and again, surer, if nothing new comes
+                // the stroke before: if it was still being judged for a palm mute, judge it by how fast it fell so far
+                if (muteFrom >= 0 && count - muteFrom >= (long long) (0.04 * rate)) judgeMute (t, out);
+                muteFrom = -1;
+                muteAt = count + (long long) (0.03 * rate);   // its level once the attack is past
+                muteEnd = count + (long long) (0.13 * rate);
                 strokeAt = t;
                 strokeDue = count + peakWait;             // how hard: the attack's peak, 15 ms on
                 strokePeak = fast;
+                refNote = -1;                             // the new note sets the bends' reference
+                if (bendSent > 0.0f) { Heard b; b.type = Heard::Bend; b.t = t; b.bend = 0.0f; out.push_back (b); bendSent = 0.0f; }
             }
+            if (count == muteAt) { muteFrom = count; muteLev = lev; }
+            if (count == muteEnd && muteFrom >= 0) { judgeMute (t, out); muteFrom = -1; }
             if (strokeDue >= 0)
             {
                 strokePeak = std::max (strokePeak, fast);
@@ -84,18 +99,25 @@ public:
                     out.push_back (h);
                 }
             }
-            if (tracker.push (v) && tracker.changed)
+            if (tracker.push (v))
             {
-                tracker.changed = false;
-                if (tracker.voiced && tracker.confidence > 0.85f && tracker.note > options.lowNote)   // nothing below the lowest string
+                const bool picked = count - lastOnset < (long long) (0.25 * rate);
+                if (tracker.changed)
                 {
-                    lastNote = tracker.note;
-                    Heard h;
-                    h.type = Heard::Note;
-                    h.t = t;
-                    h.midi = tracker.note;
-                    out.push_back (h);
+                    tracker.changed = false;
+                    // the picked note (a note changing later, with no attack, is a bend or legato: read below)
+                    if (picked && tracker.voiced && tracker.confidence > 0.85f && tracker.note > options.lowNote)
+                    {
+                        lastNote = tracker.note;
+                        refNote = tracker.note;
+                        Heard h;
+                        h.type = Heard::Note;
+                        h.t = t;
+                        h.midi = tracker.note;
+                        out.push_back (h);
+                    }
                 }
+                followPitch (t, out);
             }
             if (count == pendingA || count == pendingB)
             {
@@ -107,6 +129,84 @@ public:
     }
 
     float level() const { return lev; }   // mean square of the input lately
+
+    // How a held note moves, from the exact pitch every ~8 ms: a jump onto another semitone with no attack = legato
+    // (hammer-on, pull-off, a slide's step); a glide above the note = a bend (vibrato = a small one, wobbling).
+    void followPitch (double t, std::vector<Heard>& out)
+    {
+        if (! tracker.voiced || tracker.confidence < 0.8f)
+        {
+            if (! tracker.voiced) offFrames = std::min (offFrames + 1, 100);
+            if (offFrames > 6 && bendSent > 0.0f) { Heard b; b.type = Heard::Bend; b.t = t; b.bend = 0.0f; out.push_back (b); bendSent = 0.0f; }
+            return;
+        }
+        offFrames = 0;
+        const float p = tracker.midiExact;
+        if (refNote < 0)
+        {
+            if (tracker.haveNote && count - lastOnset > (long long) (0.02 * rate)) refNote = tracker.note;
+            prevPitch = p;
+            return;
+        }
+        // leaving the note: when did the pitch first move off it?
+        const float dev = p - (float) refNote;
+        if (std::abs (dev) < 0.25f) leftAt = -1;
+        else if (leftAt < 0) leftAt = count;
+        const int near = (int) std::lround (p);
+        const bool onSemitone = std::abs (p - (float) near) < 0.2f;
+        // a fretted note lands on its semitone quickly (a hammer-on, pull-off, a slide's step: within ~45 ms) and
+        // stays (two readings); a bend glides there slowly. Far off and settled (past a 3-semitone bend) = legato too.
+        const bool quick = leftAt >= 0 && count - leftAt <= (long long) (0.045 * rate);
+        const bool far = dev > 3.2f || dev < -0.6f;
+        if (onSemitone && near != refNote && std::abs (near - refNote) != 12 && (quick || far) && near > options.lowNote)
+            pendingSteps = near == pendingNear ? pendingSteps + 1 : 1;
+        else
+            pendingSteps = 0;
+        pendingNear = near;
+        if (pendingSteps >= 2)
+        {
+            pendingSteps = 0;
+            refNote = near;
+            lastNote = near;
+            leftAt = -1;
+            if (bendSent > 0.0f) { Heard b; b.type = Heard::Bend; b.t = t; b.bend = 0.0f; out.push_back (b); bendSent = 0.0f; }
+            Heard h;
+            h.type = Heard::Legato;
+            h.t = t;
+            h.midi = near;
+            out.push_back (h);
+        }
+        else if (! quick || ! onSemitone)
+        {
+            const float bend = std::clamp (dev, 0.0f, 3.0f);
+            const float shown = bend < 0.1f ? 0.0f : bend;   // in-tune notes waver a little: not a bend
+            if (std::abs (shown - bendSent) > 0.04f)
+            {
+                Heard b;
+                b.type = Heard::Bend;
+                b.t = t;
+                b.bend = shown;
+                out.push_back (b);
+                bendSent = shown;
+            }
+        }
+        prevPitch = p;
+    }
+
+    // a palm-muted stroke dies fast: over ~80 dB a second (a ringing string loses ~10-30)
+    void judgeMute (double t, std::vector<Heard>& out)
+    {
+        const double secs = (double) (count - muteFrom) / rate;
+        if (secs <= 0.0 || muteLev < 1e-7f) return;
+        const double dbPerSec = 10.0 * std::log10 (std::max (1e-12, (double) muteLev) / std::max (1e-12, (double) lev)) / secs;
+        if (dbPerSec > 80.0)
+        {
+            Heard h;
+            h.type = Heard::Muted;
+            h.t = t;
+            out.push_back (h);
+        }
+    }
 
     static float velocity (float ms) { return std::clamp ((10.0f * std::log10 (std::max (1e-9f, ms)) + 50.0f) / 34.0f, 0.1f, 1.0f); }
 
@@ -152,7 +252,11 @@ private:
     float fast = 0, slow = 0, lev = 0, fastK = 0.1f, slowK = 0.01f, levK = 0.01f;
     int gap = 560, holdOff = 0, peakWait = 120;
     long long strokeDue = -1;
-    bool soloMode = false, armed = true;   // the last thing read after a stroke was one note, not a chord
+    bool soloMode = false, armed = true;
+    int refNote = -1, offFrames = 0, pendingNear = -1, pendingSteps = 0;
+    long long leftAt = -1;
+    float prevPitch = 0.0f, bendSent = 0.0f, muteLev = 0.0f;
+    long long muteAt = -1, muteEnd = -1, muteFrom = -1;   // the last thing read after a stroke was one note, not a chord
     int lastNote = -1;
     double strokeAt = 0.0;
     float strokePeak = 0.0f;

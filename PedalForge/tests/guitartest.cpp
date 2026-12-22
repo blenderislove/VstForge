@@ -7,6 +7,7 @@
 #include "../Source/Guitarist.h"
 #endif
 #include <chrono>
+#include <functional>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -176,6 +177,101 @@ int main()
         check (strokes == 12, "every strum and picked note is one stroke", std::to_string (strokes) + " strokes");
         check (chordsSeen.find ("G@") != std::string::npos && chordsSeen.find ("Am@") != std::string::npos, "G then Am heard", chordsSeen);
         check (notesRight >= 7, "solo notes heard", notesSeen);
+    }
+    // ---- solos stay in position: two octaves of A minor pentatonic up and down from the 5th fret, across the strings
+    {
+        int base = 5, prev = 0, shifts = 0, lo = 99, hi = 0;
+        std::string line;
+        const int run[] { 45, 48, 50, 52, 55, 57, 60, 62, 64, 67, 69, 72, 69, 67, 64, 62, 60, 57, 55, 52, 50, 48, 45 };
+        for (int m : run)
+        {
+            const auto f = forNote (m, base, prev);
+            const int s = f.lowestString();
+            if (f.base != base) ++shifts;
+            base = f.base; prev = s;
+            lo = std::min (lo, f.fret[s]); hi = std::max (hi, f.fret[s]);
+            line += std::to_string (s) + ":" + std::to_string (f.fret[s]) + " ";
+        }
+        check (shifts == 0 && hi - lo <= 4, "solo: two octaves without moving the hand (strings, not frets)", line);
+        // and a note out of reach moves the hand just enough
+        const auto far = forNote (79, 5, 5);   // G5: 15th fret on the high e
+        check (far.base >= 11 && far.base <= 12, "solo: a high note moves the hand up to it", std::to_string (far.base));
+    }
+
+    // ---- techniques from the sound: a bend, vibrato, a hammer-on and pull-off, a slide, a palm-muted note
+    {
+        const double sr = 48000;
+        struct Seg { double t0; double t1; std::function<double (double)> midi; bool pick; double tau; };
+        auto flat = [] (double m) { return [m] (double) { return m; }; };
+        std::vector<Seg> segs {
+            { 0.2, 1.6, [] (double t) { // pluck A3, bend up a whole step, hold, let it down
+                  const double u = t - 0.2;
+                  return 57.0 + (u < 0.3 ? 0.0 : u < 0.55 ? 2.0 * (u - 0.3) / 0.25 : u < 0.85 ? 2.0 : u < 1.05 ? 2.0 * (1.0 - (u - 0.85) / 0.2) : 0.0); }, true, 1.5 },
+            { 1.8, 3.0, [] (double t) { // vibrato: up to half a semitone above, 5.5 times a second
+                  const double u = t - 1.8;
+                  return 57.0 + (u < 0.3 ? 0.0 : 0.22 * (1.0 - std::cos (2.0 * 3.14159265 * 5.5 * (u - 0.3)))); }, true, 1.5 },
+            { 3.2, 4.0, [] (double t) { return t < 3.5 ? 57.0 : t < 3.75 ? 59.0 : 57.0; }, true, 1.5 },   // hammer-on 59, pull-off 57
+            { 4.2, 5.0, [] (double t) { return t < 4.5 ? 60.0 : std::min (65.0, 60.0 + std::floor ((t - 4.5) / 0.05)); }, true, 1.5 },   // slide up to 65
+            { 5.3, 5.6, flat (52.0), true, 0.02 },   // palm mute: dies in ~20 ms
+        };
+        pedal::TunerFeed feed;
+        feed.prepare (sr);
+        guitar::Ear ear;
+        ear.prepare (feed.rate);
+        uint32_t readPos = 0;
+        std::vector<float> L (480), R (480), got (4096);
+        std::vector<guitar::Heard> heard;
+        double phase = 0.0;
+        uint32_t rng = 99;
+        for (int done = 0; done < (int) (6.0 * sr); done += 480)
+        {
+            for (int i = 0; i < 480; ++i)
+            {
+                const double t = (done + i) / sr;
+                float v = 0.0f;
+                for (const auto& sg : segs)
+                    if (t >= sg.t0 && t < sg.t1)
+                    {
+                        const double hz = 440.0 * std::pow (2.0, (sg.midi (t) - 69.0) / 12.0);
+                        phase += 2.0 * 3.14159265 * hz / sr;
+                        const double age = t - sg.t0;
+                        double x = 0.0;
+                        for (int k = 1; k <= 8; ++k) x += std::sin (phase * k) / k * std::exp (-age * k * 0.6);
+                        x *= std::exp (-age / sg.tau) * std::min (1.0, age / 0.002);
+                        if (sg.pick && age < 0.004) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; x += 0.8 * ((double) (int32_t) rng / 2147483648.0); }
+                        v = (float) (0.25 * x);
+                    }
+                L[(size_t) i] = R[(size_t) i] = v;
+            }
+            feed.push (L.data(), R.data(), 480);
+            const int n = feed.readNew (readPos, got.data(), (int) got.size());
+            ear.push (got.data(), n, (done + 480) / sr, heard);
+        }
+        float bendMax = 0.0f, vibMax = 0.0f;
+        int vibEvents = 0, strokes = 0, mutes = 0, mutesEarly = 0;
+        std::string legato;
+        float lastBend = 0.0f;
+        for (const auto& h : heard)
+        {
+            if (h.type == guitar::Heard::Stroke) ++strokes;
+            if (h.type == guitar::Heard::Bend)
+            {
+                if (h.t < 1.6) bendMax = std::max (bendMax, h.bend);
+                if (h.t > 2.0 && h.t < 3.0) { vibMax = std::max (vibMax, h.bend); ++vibEvents; }
+                if (h.t < 1.7) lastBend = h.bend;
+            }
+            if (h.type == guitar::Heard::Legato) legato += std::to_string (h.midi) + "@" + std::to_string ((int) (h.t * 100)) + " ";
+            if (h.type == guitar::Heard::Muted) { if (h.t > 5.2) ++mutes; else ++mutesEarly; }
+        }
+        check (bendMax > 1.6f && bendMax < 2.4f && lastBend == 0.0f, "a whole-step bend, and let down", std::to_string (bendMax));
+        check (vibEvents >= 6 && vibMax > 0.25f && vibMax < 0.7f, "vibrato: a small wobbling bend", std::to_string (vibEvents) + " moves, up to " + std::to_string (vibMax));
+        const bool hammer = legato.find ("59@") != std::string::npos && legato.find ("57@3") != std::string::npos;
+        const bool slide = legato.find ("65@") != std::string::npos;
+        std::printf ("  legato: %s\n", legato.c_str());
+        check (hammer && slide && legato.find ("@1") == std::string::npos && legato.find ("@2") == std::string::npos,
+               "hammer-on, pull-off and slide heard as legato (none in the bend or vibrato)", legato);
+        check (strokes == 5, "one stroke per picked note (none for legato)", std::to_string (strokes));
+        check (mutes == 1 && mutesEarly == 0, "the palm-muted note, and only it", std::to_string (mutes) + " / " + std::to_string (mutesEarly));
     }
 #ifndef EAR_ONLY
 #include "guitartest_player.inc"

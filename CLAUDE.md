@@ -127,6 +127,13 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
     (`TunerFeed::readNew`, processor `setPlayerListening` / `tunerReadNew`): pick strokes (HF attack 2.2x its recent
     level, re-armed when it falls back, velocity 15 ms on), single notes (`PitchTracker` on the 8 kHz feed, >= 38),
     chords (Chords.h on the ring 0.2 s and 0.55 s after a stroke; >= 3 notes = Chord, else NotChord = solo mode).
+    Techniques from the exact pitch (`followPitch`, `midiExact` every ~8 ms, reference = the picked note): a new semitone
+    reached within 45 ms of leaving the note and held 2 readings = `Legato` (hammer-on / pull-off / slide step; quick
+    steps = slide in the view), else a glide above it = `Bend` (semitones; vibrato = a small wobbling one, 0 = let go);
+    `Muted` = the stroke fell > 80 dB/s (palm mute). Picked `Note`s only within 0.25 s of an attack. Guitarist: `bend()`
+    pushes the lead finger (highest fretted string, solos only) across the board (high strings toward the low E) and kinks
+    its string, `fret(.., legato)` moves faster, `palmMute()` rests the hand at the bridge. Solos stay in position
+    (`forNote`: 4 frets + stretch, moving the hand costs more than changing strings; `forNoteOnString` for legato).
     `Fingering.h`: chord -> shape (E/A movable shapes per `Kind` + open chords, scored by the bass heard), note ->
     string/fret near the hand (`forNote`); both in the tuner's tuning (`fingering::Tuning`, top six strings: shapes
     found in standard shifted by the high string, then `retune`; power chords = `forPower`: root on the heard bass, 6th/5th string, low frets;

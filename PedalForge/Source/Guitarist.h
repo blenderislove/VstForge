@@ -62,7 +62,8 @@ public:
         avgVel += (vel - avgVel) * 0.3f;
     }
     // the fretting hand: a chord shape or one note (solo = single notes: the neck comes up a little)
-    void fret (const fingering::Fingering& f, double now, bool solo)
+    // legato = no pick (a hammer-on, pull-off or slide step): the finger moves quicker
+    void fret (const fingering::Fingering& f, double now, bool solo, bool legato = false)
     {
         soloing = solo;
         lastEvent = now;
@@ -72,7 +73,22 @@ public:
         handFrom = handNow;
         handTo = solveHand (f, frameAt (0.0f, 0.0f, 0.0f));
         handT = now;
+        handBlend = legato ? 0.045 : 0.085;
+        bendTarget = 0.0f;
     }
+    // the fretting finger pushes its string across the board: semitones above the fretted note (vibrato = a
+    // wobbling bend); 0 lets go
+    void bend (float semitones, double now)
+    {
+        bendTarget = std::clamp (semitones, 0.0f, 3.0f);
+        lastEvent = now;
+    }
+    // the picking hand's palm rests on the strings by the bridge for a while (palm-muted notes)
+    void palmMute (double now) { muteUntil = now + 0.6; lastEvent = now; }
+    float bendAmount() const { return bendNow; }
+    float muteAmount() const { return muteNow; }
+    // the string the bending finger presses and how far across it went (m), for tests
+    int bendString() const { return leadString; }
 
     // poses him at `now` and rebuilds the mesh; false once nothing moves (nothing to redraw)
     bool update (double now)
@@ -132,7 +148,10 @@ private:
     Frame G;
     struct HandPose { V3 j[4][4]; V3 th[3]; V3 wrist; };   // guitar-local: x = from the nut toward the bridge, y = across, z = up off the board
     HandPose handFrom, handTo, handNow;
-    double handT = -100.0;
+    double handT = -100.0, handBlend = 0.085, muteUntil = -100.0;
+    float bendTarget = 0.0f, bendNow = 0.0f, muteNow = 0.0f;
+    int leadString = -1;   // the string the bending finger is on (-1: none)
+    float leadD = 0.0f;    // and where along the neck it presses
     fingering::Fingering shape;
     bool shapeSet = false, soloing = false, closeUp = false;
 
@@ -366,20 +385,43 @@ private:
 
         // the fretting hand glides to its new shape, the fingers lifting off the strings on the way
         {
-            const float u = smoothstep ((float) ((now - handT) / 0.085));
+            const float u = smoothstep ((float) ((now - handT) / handBlend));
             const float lift = 0.012f * std::sin (kPi * u);
             for (int i = 0; i < 4; ++i)
                 for (int k = 0; k < 4; ++k)
                     handNow.j[i][k] = handFrom.j[i][k] + (handTo.j[i][k] - handFrom.j[i][k]) * u + V3 { 0, 0, k > 0 ? lift * (float) k / 3.0f : 0.0f };
             for (int k = 0; k < 3; ++k) handNow.th[k] = handFrom.th[k] + (handTo.th[k] - handFrom.th[k]) * u;
             handNow.wrist = handFrom.wrist + (handTo.wrist - handFrom.wrist) * u;
+            // a bend: the finger on the highest fretted string pushes it across (the high strings toward the low E,
+            // the low ones the other way, as guitarists do), the fingers behind it help, the wrist turns a little
+            bendNow += (bendTarget - bendNow) * smooth (0.02f);
+            leadString = -1;
+            int leadFinger = -1;
+            for (int s = 5; s >= 0 && leadString < 0; --s)
+                if (shape.fret[s] > 0 && shape.finger[s] > 0) { leadString = s; leadFinger = shape.finger[s] - 1; }
+            if (! soloing) leadString = -1;   // chords: no bends shown (a strum is rarely one clear pitch)
+            if (leadString >= 0 && bendNow > 0.005f)
+            {
+                const float push = 0.0038f * bendNow * (leadString >= 3 ? 1.0f : -1.0f);
+                for (int i = 0; i < 4; ++i)
+                {
+                    const float w = i == leadFinger ? 1.0f : i < leadFinger ? 0.75f : 0.35f;
+                    for (int k = 1; k < 4; ++k) handNow.j[i][k].y += push * w * (0.4f + 0.2f * (float) k);
+                    handNow.j[i][0].y += push * w * 0.3f;
+                }
+                handNow.wrist.y += push * 0.3f;
+                leadD = handNow.j[leadFinger][3].x;
+            }
+            if (bendNow <= 0.005f) leadString = -1;
         }
 
+        // palm mute: the hand slides back to the bridge and rests on the strings
+        muteNow += ((now < muteUntil ? 1.0f : 0.0f) - muteNow) * smooth (0.06f);
         // the pick: across the strings on a stroke, then off them, then waiting over the middle
         {
             const double t = now - strokeT;
             const float dur = strokeChord ? 0.045f : 0.025f;
-            const float d = L - 0.16f;
+            const float d = L - 0.16f + 0.1f * muteNow;
             const float dir = strokeTo >= strokeFrom ? 1.0f : -1.0f;
             const float c0 = acrossOf (strokeFrom - 0.5f * dir, d), c1 = acrossOf (strokeTo + 0.5f * dir, d);
             V3 target;
@@ -399,7 +441,7 @@ private:
         }
 
         // the picking hand: a loose fist holding the pick, or the arm going round (a windmill)
-        V3 fist = world (pickL) + G.f * 0.05f + G.n * 0.0f - G.a * 0.01f;
+        V3 fist = world (pickL) + G.f * (0.05f - 0.018f * muteNow) - G.a * 0.01f;
         P.fistX = G.a;
         P.fistY = G.f;
         if (windArmed > 0.0 && now - lastStroke > 0.7 && now - windArmed < 3.0 && windT < now - kWindTime)
@@ -627,7 +669,16 @@ private:
         for (int s = 0; s < 6; ++s)
         {
             const float r = 0.0006f - 0.00007f * (float) s;
-            capsule (world ({ -0.03f, acrossOf ((float) s, 0.0f), 0.004f }), world ({ L, acrossOf ((float) s, L), 0.004f }), r, r, Str, 5);
+            const V3 a0 = world ({ -0.03f, acrossOf ((float) s, 0.0f), 0.004f }), a1 = world ({ L, acrossOf ((float) s, L), 0.004f });
+            if (s == leadString && bendNow > 0.005f)
+            {
+                // a bent string runs from the nut and the bridge to the finger pushing it across
+                const float push = 0.0038f * bendNow * (s >= 3 ? 1.0f : -1.0f);
+                const V3 kink = world ({ leadD, acrossOf ((float) s, leadD) + push, 0.0015f });
+                capsule (a0, kink, r, r, Str, 5);
+                capsule (kink, a1, r, r, Str, 5);
+            }
+            else capsule (a0, a1, r, r, Str, 5);
         }
         // the strap, from the end of the body over the left shoulder (behind the player)
         capsule (bridge - n * 0.21f - f * 0.03f, P.shoulder[1] + up() * 0.05f - fwd() * 0.02f, 0.012f, 0.012f, Dark, 6);

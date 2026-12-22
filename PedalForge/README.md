@@ -144,8 +144,10 @@ drummer). He listens to your guitar and plays what you play:
   one string at a time for single notes;
 - the chord you strum shows as a real shape on his neck (an open chord, or a barre at the right fret, picked by the
   bass note you played) and in the chord box at the top left;
-- solos: each note goes on the string and fret nearest his hand, so his hand slides up and down the neck with you;
-  hammer-ons and slides move the finger without the pick;
+- solos: he stays in one position and reaches across the strings, moving up or down the neck only when a note is out of
+  reach; hammer-ons, pull-offs and slides move the finger along the string without the pick; bends push the string
+  across the fretboard as far as you bend it, vibrato wobbles it, and palm-muted notes put his hand on the bridge (the
+  technique shows under the note name);
 - he feels it: a nod when you play softly, a headbang when it gets loud, his head spinning round when you chug hard
   and fast, the neck up for solos, and an arm windmill after a big chord you let ring.
 

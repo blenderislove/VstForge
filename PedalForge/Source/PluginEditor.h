@@ -188,6 +188,8 @@ private:
     int base = 5, noteString = 2, lastNote = -1;
     double lastChordT = -100.0, lastStrokeT = -100.0;
     juce::String chordName;
+    juce::String technique;   // what the last notes did: bend, vibrato, hammer-on, pull-off, slide, palm mute
+    double techniqueT = -100.0, lastLegatoT = -100.0;
     std::vector<std::uint32_t> pixels;
     juce::TextButton wideButton { "Player" }, handButton { "Hand" }, closeButton { "Done" };
     fingering::Tuning tuning;   // the tuner's (shapes are fingered in it)

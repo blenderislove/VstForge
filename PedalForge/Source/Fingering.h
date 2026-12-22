@@ -263,6 +263,8 @@ inline Fingering forChord (int root, int pcs, int bassNote)
 // `prevString` keeps a run on neighbouring strings
 inline Fingering forNote (int midi, int base, int prevString = 2, const Tuning& t = {})
 {
+    // Stay in position: the hand covers four frets (one more with a stretch) and reaches across the strings for the
+    // next note rather than sliding up and down the neck. It moves only when no string has the note in reach.
     Fingering f;
     float best = 1e9f;
     int bs = -1, bf = 0;
@@ -273,21 +275,39 @@ inline Fingering forNote (int midi, int base, int prevString = 2, const Tuning& 
         float cost = 0.0f;
         if (fr > 0)
         {
-            if (fr < base) cost += 1.0f * (float) (base - fr);
-            else if (fr > base + 3) cost += 1.0f * (float) (fr - base - 3);
+            if (fr == base - 1 || fr == base + 4) cost += 0.7f;                       // a stretch
+            else if (fr < base - 1) cost += 3.0f + 0.5f * (float) (base - fr);        // the hand would move
+            else if (fr > base + 4) cost += 3.0f + 0.5f * (float) (fr - base - 3);
         }
-        else cost += base > 5 ? 2.5f : 0.3f;   // open strings: fine low down, odd high up
-        cost += 0.18f * (float) std::abs (s - prevString);
+        else cost += base > 4 ? 3.0f : 0.4f;   // open strings: fine low down, odd high up
+        cost += 0.05f * (float) std::abs (s - prevString);
         if (cost < best) { best = cost; bs = s; bf = fr; }
     }
     if (bs < 0) { f.base = base; return f; }
     if (bf > 0)
     {
-        if (bf < base) base = bf;
-        else if (bf > base + 3) base = bf - 3;
+        if (bf < base - 1) base = bf;
+        else if (bf > base + 4) base = bf - 3;
     }
     f.fret[bs] = bf;
     f.finger[bs] = bf == 0 ? 0 : std::clamp (bf - base + 1, 1, 4);
+    f.base = std::max (1, base);
+    return f;
+}
+
+// a note on a given string (a hammer-on, pull-off or slide stays on its string); falls back to forNote
+inline Fingering forNoteOnString (int midi, int string, int base, const Tuning& t = {})
+{
+    const int fr = midi - t.open[std::clamp (string, 0, 5)];
+    if (fr < 0 || fr > 21) return forNote (midi, base, string, t);
+    Fingering f;
+    if (fr > 0)
+    {
+        if (fr < base - 1) base = fr;                 // a slide down takes the hand with it
+        else if (fr > base + 4) base = fr - 3;
+    }
+    f.fret[string] = fr;
+    f.finger[string] = fr == 0 ? 0 : std::clamp (fr - base + 1, 1, 4);
     f.base = std::max (1, base);
     return f;
 }

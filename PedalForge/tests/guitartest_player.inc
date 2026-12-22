@@ -96,6 +96,31 @@
             check (before == 0 && p.windmills() == 1 && highest > 1.7f, "a big ringing chord: one windmill, the hand over the head",
                    std::to_string (p.windmills()) + ", highest " + std::to_string (highest));
         }
+        // a bend pushes the fretting finger (and its string) across the board; a palm mute moves the hand to the bridge
+        {
+            Guitarist p;
+            double tt = 0;
+            p.fret (forNote (69, 5, 3), tt, true);   // A on the G string, 14th fret? no: in 5th position
+            p.stroke (tt, 0.7f, 3.0f, 3.0f, false);
+            settle (p, tt, tt + 0.3);
+            V3 target;
+            int fing = -1;
+            for (int i = 0; i < 4; ++i) if (p.fingerTarget (i, target)) fing = i;
+            const V3 before = p.fingertip (fing);
+            p.bend (2.0f, tt);
+            settle (p, tt, tt + 0.2);
+            const auto& G = p.frame();
+            const float moved = perc3d::dot (p.fingertip (fing) - before, G.a) * 1000.0f;
+            check (std::abs (moved) > 5.0f && p.bendString() >= 0, "a whole-step bend pushes the finger across (mm)", std::to_string (moved));
+            p.bend (0.0f, tt);
+            settle (p, tt, tt + 0.3);
+            check (perc3d::len (p.fingertip (fing) - before) < 0.0015f, "letting the bend down brings it back");
+            const V3 pickBefore = p.pickTip();
+            p.palmMute (tt);
+            settle (p, tt, tt + 0.3);
+            const float towardBridge = perc3d::dot (pickBefore - p.pickTip(), G.n) * 1000.0f;
+            check (p.muteAmount() > 0.8f && towardBridge > 50.0f, "palm mute: the hand back at the bridge (mm)", std::to_string (towardBridge));
+        }
         // a solo raises the neck a little
         {
             Guitarist p;
