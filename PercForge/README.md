@@ -259,6 +259,14 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
 It plays at the song's tempo. **Drag to track** puts exactly what you hear on a track (General MIDI notes, so it also
 works with other drum plugins); **Save MIDI...** writes it to a file.
 
+## MIDI In: move notes, scale velocities
+
+What you play in as MIDI (e-drums, MIDI items on the track) can be changed before it plays; the Grooves page's grooves
+are never touched. On the **Build kit** page, **MIDI IN**: **Notes** moves every incoming note up or down (a kit or a
+MIDI file an octave off; the MIDI map and Learn see the moved note), **Velocity** scales every velocity (a soft e-drum
+kit: above 100 %, a hot one: below), **Velocity +** adds to it. Per drum, on the **Sound design** page next to MIDI
+Note: **MIDI Vel %** and **MIDI Vel +** (on top of the kit-wide ones; a hot snare trigger, a quiet hi-hat pad).
+
 ## Polyrhythms
 
 In the beat generator (next to Fill size, and under **More settings**) pick a **polyrhythm** and the drum that plays

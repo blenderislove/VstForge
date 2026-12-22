@@ -113,7 +113,10 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   short comb (0.1-0.5 ms, +-0.45) + low shelf by spot (edge/bell), the comb delay swept by a decaying 3-6 Hz wobble (hats
   barely), level-normalised; tested in perctest `testCymbalSpots`. `kickPunch` (appended, 0 = off; the death metal Mixer preset sets 0.75): `Engine::renderPunch` = per kick-bus hit a
   sine swept ~160 -> 48 Hz (tau 16 ms, decay 110 ms) + a 3 ms band-passed click at 3.5 kHz into the kick bus before its
-  EQ/comp, two alternating layers. Per-pad spec `width` (appended last, gShape, `kNumShapeSpecs` 9; 0 = mono, 1 = as recorded, 2 = wider) scales
+  EQ/comp, two alternating layers. MIDI In: globals `inNoteShift` (int, -48..48), `inVelScale` (%), `inVelOffset` + per-pad specs `inVelScale` / `inVelOffset`
+  (appended last, gTrigger, so `kNumShapeSpecs` = 11 = the specs after the strip) applied in processBlock to incoming note-ons
+  only (`shiftedNote` before Learn / noteMap / aftertouch, `inVelocity(pad, v)` = v x kit % x pad % + offsets; never the
+  groove preview or trigger hits); UI: Build kit page row MIDI IN, Sound design toolbar steppers. Per-pad spec `width` (appended, gShape; 0 = mono, 1 = as recorded, 2 = wider) scales
   `gainS` (the hit's side); global `monoBass` (Hz, appended, 0 = off; death preset 120) = a 2nd-order TPT high-pass on
   the side of the kick (0) and toms (2) busses after their inserts (`monoBassState`). Mixer: the five kit-wide sliders
   have their own row. Packs come as Lite (premixed stereo) and Full (`make_packs.py --full`:

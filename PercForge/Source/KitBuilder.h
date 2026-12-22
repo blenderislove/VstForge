@@ -105,6 +105,26 @@ public:
             repaint();
         };
         addAndMakeVisible (mapBox);
+        // MIDI In: what you play in (e-drums, MIDI items) moved / scaled; the Grooves page's grooves stay as they are
+        {
+            struct In { juce::Slider* s; const char* id; const char* tip; };
+            const In ins[] {
+                { &inShift, "inNoteShift", "Moves every incoming note up or down (e.g. a kit or a MIDI file that is an octave off). "
+                                           "The MIDI map and Learn see the moved note" },
+                { &inScale, "inVelScale", "Incoming velocities times this (a soft e-drum kit: above 100 %; a hot one: below)" },
+                { &inOffset, "inVelOffset", "Added to every incoming velocity (after the scale). Per drum: on the Sound design page, next to MIDI Note" } };
+            for (const auto& in : ins)
+            {
+                in.s->setSliderStyle (juce::Slider::LinearHorizontal);
+                in.s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 20);
+                in.s->setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+                in.s->setTooltip (in.tip);
+                addAndMakeVisible (*in.s);
+                inAttach.push_back (std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (proc.apvts, in.id, *in.s));
+                proc.resetOnDoubleClick (*in.s, in.id);
+            }
+            inScale.setTextValueSuffix (" %");
+        }
         refresh();
     }
 
@@ -173,6 +193,15 @@ public:
         g.drawText ("START FROM", recipeRow.withWidth (100), juce::Justification::centredLeft);
         g.drawText ("SOUND", editionRow, juce::Justification::centredLeft);
         g.drawText ("E-DRUMS", mapRow.withWidth (100), juce::Justification::centredLeft);
+        g.drawText ("MIDI IN", midiInRow.withWidth (100), juce::Justification::centredLeft);
+        {
+            g.setColour (Colours::dimText);
+            g.setFont (juce::FontOptions (11.0f));
+            for (auto [lab, s] : { std::pair<const char*, juce::Slider*> { "Notes", &inShift }, { "Velocity", &inScale }, { "Velocity +", &inOffset } })
+                g.drawText (lab, s->getBounds().withX (s->getX() - 66).withWidth (62), juce::Justification::centredRight);
+            g.setColour (Colours::text);
+            g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        }
         {
             g.setColour (Colours::dimText);
             g.setFont (juce::FontOptions (11.0f));
@@ -214,6 +243,17 @@ public:
         r.removeFromTop (4);
         mapRow = r.removeFromTop (28);
         mapBox.setBounds (mapRow.withTrimmedLeft (100).withWidth (260).reduced (2, 2));
+        r.removeFromTop (4);
+        midiInRow = r.removeFromTop (26);
+        {
+            auto row = midiInRow.withTrimmedLeft (100);
+            for (auto* s : { &inShift, &inScale, &inOffset })
+            {
+                row.removeFromLeft (66);
+                s->setBounds (row.removeFromLeft (juce::jmin (190, row.getWidth() / 3 - 20)).reduced (0, 2));
+                row.removeFromLeft (8);
+            }
+        }
         r.removeFromTop (4);
         helpRow = r.removeFromTop (46);
         packsRow = r.removeFromBottom (26 + 20 * realkits::kNumPacks + 20);
@@ -452,6 +492,9 @@ private:
         }
     }
 
+    juce::Slider inShift, inScale, inOffset;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> inAttach;
+    juce::Rectangle<int> midiInRow;
     PercForgeProcessor& proc;
     std::vector<std::unique_ptr<juce::TextButton>> recipeButtons;
     juce::TextButton clearButton { "All generated" };

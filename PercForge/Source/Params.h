@@ -105,9 +105,12 @@ inline const ParamSpec kSpecs[] {
     { "micRoom",       "Room Mic",    -40.0f,    6.0f,   0.0f, "dB", false, gShape, false },
     // Stereo width of a recorded hit: 0 = mono, 1 = as recorded (default, no change), 2 = wider
     { "width",         "Width",         0.0f,    2.0f,   1.0f, "",   false, gShape, false },
+    // MIDI coming in for this drum (appended): velocity scaled and offset before it plays (grooves unchanged)
+    { "inVelScale",    "MIDI Vel %",   10.0f,  300.0f,   0.0f, "%",  true,  gTrigger, false },
+    { "inVelOffset",   "MIDI Vel +",  -64.0f,   64.0f,   0.0f, "",   true,  gTrigger, false },
 };
 constexpr int kNumSpecs = (int) (sizeof (kSpecs) / sizeof (kSpecs[0]));
-constexpr int kNumShapeSpecs = 9;
+constexpr int kNumShapeSpecs = 11;   // the specs appended after the strip (shape, then MIDI input)
 constexpr int kFirstStripSpec = kNumSpecs - 10 - kNumShapeSpecs;   // host parameters for these come after the global ones
 
 // Pointer-to-member table, same order as kSpecs
@@ -133,6 +136,7 @@ inline const FieldRef kFields[] {
     { &PadParams::compMakeup }, { nullptr, &PadParams::bus },
     { &PadParams::sampleHold }, { &PadParams::lowCut }, { &PadParams::highCut }, { &PadParams::punch }, { &PadParams::sustain },
     { &PadParams::micClose }, { &PadParams::micOH }, { &PadParams::micRoom }, { &PadParams::width },
+    { nullptr, &PadParams::inVelScale }, { nullptr, &PadParams::inVelOffset },
 };
 static_assert (sizeof (kFields) / sizeof (kFields[0]) == sizeof (kSpecs) / sizeof (kSpecs[0]), "tables out of sync");
 

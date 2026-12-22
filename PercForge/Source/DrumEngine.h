@@ -115,6 +115,9 @@ struct PadParams
     float micOH         = 0.0f;
     float micRoom       = 0.0f;
     float width         = 1.0f;   // a stereo hit's width: 0 = mono, 1 = as recorded, 2 = wider
+    // what comes in as MIDI for this drum (e-drums, MIDI items; not the Grooves page): velocity x scale % + offset
+    int   inVelScale    = 100;
+    int   inVelOffset   = 0;
 };
 
 // ---------------------------------------------------------------- group busses

@@ -849,17 +849,26 @@ void PercForgeEditor::resized()
     // ---- right, Pad sound page: toolbar ----
     toolbarRect = area.withHeight (64);
     auto row1 = area.removeFromTop (30);
-    padTitle.setBounds (row1.removeFromLeft (260));
+    padTitle.setBounds (row1.removeFromLeft (140));
     {
         auto& choke = knobs[(size_t) perc::fieldIndex ("choke")];
         auto& note  = knobs[(size_t) perc::fieldIndex ("note")];
-        choke.slider.setBounds (row1.removeFromRight (120));
-        choke.label.setBounds (row1.removeFromRight (56));
+        // this drum's incoming MIDI velocity: scale % and offset (kit-wide ones: Build kit page, MIDI IN)
+        for (const char* id : { "inVelOffset", "inVelScale" })
+        {
+            auto& k = knobs[(size_t) perc::fieldIndex (id)];
+            k.slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 22);
+            k.slider.setBounds (row1.removeFromRight (96));
+            k.label.setBounds (row1.removeFromRight (62));
+            row1.removeFromRight (4);
+        }
+        choke.slider.setBounds (row1.removeFromRight (118));
+        choke.label.setBounds (row1.removeFromRight (44));
         row1.removeFromRight (12);
         learnButton.setBounds (row1.removeFromRight (60).reduced (0, 2));
         row1.removeFromRight (4);
-        note.slider.setBounds (row1.removeFromRight (150));
-        note.label.setBounds (row1.removeFromRight (80));
+        note.slider.setBounds (row1.removeFromRight (130));
+        note.label.setBounds (row1.removeFromRight (70));
     }
     area.removeFromTop (6);
     auto row2 = area.removeFromTop (28);

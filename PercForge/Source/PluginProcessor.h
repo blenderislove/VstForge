@@ -345,6 +345,28 @@ private:
     std::atomic<float>* spotsRaw = nullptr;
     std::atomic<float>* punchRaw = nullptr;
     std::atomic<float>* monoBassRaw = nullptr;
+    // MIDI In (audio thread): incoming notes moved, velocities scaled + offset (kit-wide, then per drum)
+    std::atomic<float>* inShiftRaw = nullptr;
+    std::atomic<float>* inScaleRaw = nullptr;
+    std::atomic<float>* inOffsetRaw = nullptr;
+    const int fInScale = perc::fieldIndex ("inVelScale"), fInOffset = perc::fieldIndex ("inVelOffset");
+    int shiftedNote (int n) const { return juce::jlimit (0, 127, n + (int) std::lround (inShiftRaw->load (std::memory_order_relaxed))); }
+    int padForNote (int note) const
+    {
+        for (int p = 0; p < perc::kNumPads; ++p)
+            if ((int) engine.pads[(size_t) p].note == note) return p;
+        return -1;
+    }
+    float inVelocity (int pad, float v) const
+    {
+        float scale = inScaleRaw->load (std::memory_order_relaxed) * 0.01f, offset = inOffsetRaw->load (std::memory_order_relaxed);
+        if (pad >= 0 && pad < perc::kNumPads)
+        {
+            scale *= raw[pad][fInScale]->load (std::memory_order_relaxed) * 0.01f;
+            offset += raw[pad][fInOffset]->load (std::memory_order_relaxed);
+        }
+        return juce::jlimit (1.0f / 127.0f, 1.0f, v * scale + offset / 127.0f);
+    }
     bool hatPedalSeen = false;   // audio thread: an e-drum hi-hat pedal (CC4) has been heard
     std::array<std::atomic<float>*, perc::kNumBuses> busHarderRaw {};
     std::atomic<float>* busRaw[perc::kNumBuses][kNumBusSpecs] {};

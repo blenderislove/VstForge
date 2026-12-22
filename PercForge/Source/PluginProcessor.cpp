@@ -129,6 +129,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout PercForgeProcessor::createLa
     global ("kickPunch", "Kick Punch", 0.0f, 1.0f, 0.0f, "", 2);
     // appended: the kick's and toms' low end kept in the middle below this frequency (0 = off, as before)
     global ("monoBass", "Mono Bass", 0.0f, 300.0f, 0.0f, "Hz", 2);
+    // appended: MIDI coming in (e-drums, MIDI items; not the Grooves page): notes moved, velocities scaled + offset
+    params.push_back (std::make_unique<AudioParameterInt> (ParameterID { "inNoteShift", 2 }, "MIDI In Notes", -48, 48, 0,
+                                                            AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int)
+                                                            { return v == 0 ? String ("as played") : (v > 0 ? "+" : "") + String (v); })));
+    global ("inVelScale", "MIDI In Velocity", 10.0f, 300.0f, 100.0f, "%", 2);
+    global ("inVelOffset", "MIDI In Velocity +", -64.0f, 64.0f, 0.0f, "", 2);
 
     return { params.begin(), params.end() };
 }
@@ -165,6 +171,9 @@ PercForgeProcessor::PercForgeProcessor()
     spotsRaw      = apvts.getRawParameterValue ("cymbalSpots");
     punchRaw      = apvts.getRawParameterValue ("kickPunch");
     monoBassRaw   = apvts.getRawParameterValue ("monoBass");
+    inShiftRaw    = apvts.getRawParameterValue ("inNoteShift");
+    inScaleRaw    = apvts.getRawParameterValue ("inVelScale");
+    inOffsetRaw   = apvts.getRawParameterValue ("inVelOffset");
     for (int b = 0; b < perc::kNumBuses; ++b)
         busHarderRaw[(size_t) b] = apvts.getRawParameterValue (busParamId (b, "harder"));
     micRaw[0] = apvts.getRawParameterValue ("micClose");
@@ -597,26 +606,29 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
         if (msg.isNoteOn())
         {
+            // MIDI In: the note moved first (so Learn and the MIDI map see what plays), the velocity after the map
+            const int inNote = shiftedNote (msg.getNoteNumber());
             int lp = learnPad.load();
             if (lp >= 0 && learnPad.compare_exchange_strong (lp, -1))
-                learnedNote.store ((lp << 8) | msg.getNoteNumber());
-            const int mapped = noteMap[(size_t) msg.getNoteNumber()].load (std::memory_order_relaxed);
-            const int note = mapped >= 0 ? mapped : msg.getNoteNumber();
+                learnedNote.store ((lp << 8) | inNote);
+            const int mapped = noteMap[(size_t) inNote].load (std::memory_order_relaxed);
+            const int note = mapped >= 0 ? mapped : inNote;
             // a live open-hat stroke with a pedal (CC4) plays as open / half-open / closed by where the pedal is
             const int openHat = (int) engine.pads[6].note;
             if (hatPedalSeen && note == openHat && ne < (int) evs.size())
             {
                 const int pad = engine.livePadForOpenHat (livePedal);
-                evs[(size_t) ne++] = { when, pad == 6 ? 0 : 3, pad == 6 ? note : pad, msg.getFloatVelocity() };
+                evs[(size_t) ne++] = { when, pad == 6 ? 0 : 3, pad == 6 ? note : pad, inVelocity (pad, msg.getFloatVelocity()) };
             }
             else if (ne < (int) evs.size())
-                evs[(size_t) ne++] = { when, 0, note, msg.getFloatVelocity() };
+                evs[(size_t) ne++] = { when, 0, note, inVelocity (padForNote (note), msg.getFloatVelocity()) };
         }
         else if (msg.isAftertouch() && msg.getAfterTouchValue() >= 64 && ne < (int) evs.size())
         {
             // e-drum cymbal grabbed (polyphonic aftertouch): choke it
-            const int mapped = noteMap[(size_t) msg.getNoteNumber()].load (std::memory_order_relaxed);
-            evs[(size_t) ne++] = { when, 2, mapped >= 0 ? mapped : msg.getNoteNumber(), 0.0f };
+            const int inNote = shiftedNote (msg.getNoteNumber());
+            const int mapped = noteMap[(size_t) inNote].load (std::memory_order_relaxed);
+            evs[(size_t) ne++] = { when, 2, mapped >= 0 ? mapped : inNote, 0.0f };
         }
     }
     {
