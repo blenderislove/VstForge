@@ -61,7 +61,7 @@ Build kit: start from a ready kit or swap any piece from the free recorded packs
 ![PercForge Build kit page](docs/screenshots/percforge-kits.jpg)
 
 Grooves: the beat generator making a whole song (count-in, intro, verses, choruses, bridge, outro) to drag into your DAW;
-the Groove map sets how it plays (simple..busy, soft..loud, swing, push, loose, hats):
+the drummer shape sets how it plays (busy, ghost notes, fills, swing, cymbals, loud; push, loose, hats):
 
 ![PercForge Grooves page](docs/screenshots/percforge-grooves.jpg)
 

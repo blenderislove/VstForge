@@ -72,9 +72,9 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   -1 laid back..1 pushed over `feel`, `loose` -1 machine..1 loose wobble, `hats` -1 closed..1 washy; defaults = as written, song text 25 fields
   (older read with defaults), tested in perctest `testCharacter`); GroovesView: one panel (user setting `genView` 0; 2 = "More settings" = the old rows, `layoutGenerator`, button `moreButton` in the top
   row; `inView` decides what shows): top row style / part / length / `drummerBox` (start shapes `kDrummers`) / tempo, then the song rows
-  (`layoutSongRows`; click a section = the map edits it, `editingText()` says which; each section box draws its own map dot), then
-  `GrooveCharacter.h`: `MapPad` (x = variation, y = loud, trail of earlier places, cleared per section), `AxisSlider`s swing (around the
-  style's own) / push / loose / hats, `StepChoice` fills + fill size; GroovesView "Make a whole song" (9-, 12- and
+  (`layoutSongRows`; click a section = the shape edits it, `editingText()` says which; each section box draws its own small shape, `shapeOf`), then
+  `GrooveCharacter.h`: `Radar` (drummer shape: busy = variation, ghosts, fills, swing, cymbals, loud; dashed = the style), `AxisSlider`s
+  push / loose / hats, `StepChoice` fill size (the groove map was removed: the owner prefers the shape); GroovesView "Make a whole song" (9-, 12- and
   13-field song texts still read; older ones play without part dynamics); deterministic
   per seed; GM notes), `Presets.h` = Drum page section / Mixer / Humanize presets as
   "id=value" strings (applied over the section's reset by `applyValues`) and e-drum `midiMaps()` (incoming note -> pad note,

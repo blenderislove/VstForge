@@ -303,7 +303,7 @@ public:
         top.removeFromLeft (6);
         revealButton.setBounds (top.removeFromLeft (100).reduced (0, 2));
         top.removeFromLeft (10);
-        if (genMode) moreButton.setBounds (top.removeFromRight (150).reduced (2, 2));   // the map <-> every setting
+        if (genMode) moreButton.setBounds (top.removeFromRight (150).reduced (2, 2));   // the drummer <-> every setting
         folderRect = top;
         r.removeFromTop (6);
         auto bar = r.removeFromTop (28);
@@ -341,7 +341,6 @@ public:
                 const bool wasOn = songOn.getToggleState();
                 songSel = i;
                 gen = song[(size_t) i];
-                mapPad.trail.clear();   // the dots were another section's
                 showGenSettings();
                 songOn.setToggleState (true, juce::dontSendNotification);
                 if (wasOn) { saveGenSettings(); repaint(); }   // just choosing what to edit: the song keeps playing
@@ -485,7 +484,6 @@ private:
         {
             if (songOn.getToggleState() && song.empty()) { songOn.setToggleState (false, juce::dontSendNotification); return; }
             if (songOn.getToggleState() && songSel >= 0) { gen = song[(size_t) songSel]; showGenSettings(); }
-            mapPad.trail.clear();
             resized();
             regenerate (false);
         };
@@ -1182,13 +1180,21 @@ private:
                               r.getWidth() < 34.0f ? juce::Justification::centred : juce::Justification::centredLeft, 2, 0.6f);
             if (r.getWidth() >= 70.0f && genView != 2)
             {
-                // where this section sits on the groove map (across = busy, up = loud)
+                // this section's drummer shape, small
                 const auto m = juce::Rectangle<float> (r.getRight() - 22.0f, r.getCentreY() - 9.0f, 18.0f, 18.0f);
                 g.setColour (Colours::lcd.withAlpha (0.7f));
                 g.fillRoundedRectangle (m, 3.0f);
-                const float px = m.getX() + 3.0f + 12.0f * sec.variation, py = m.getBottom() - 3.0f - 12.0f * (sec.loud + 1.0f) * 0.5f;
-                g.setColour (sel ? Colours::accent : Colours::accent2);
-                g.fillEllipse (px - 2.5f, py - 2.5f, 5.0f, 5.0f);
+                const auto v = shapeOf (sec);
+                juce::Path hex;
+                for (int k = 0; k < groovechar::Radar::kAxes; ++k)
+                {
+                    const float a = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * (float) k / (float) groovechar::Radar::kAxes;
+                    const auto q = m.getCentre() + juce::Point<float> (std::cos (a), std::sin (a)) * (7.5f * juce::jmax (0.08f, v[(size_t) k]));
+                    if (k == 0) hex.startNewSubPath (q); else hex.lineTo (q);
+                }
+                hex.closeSubPath();
+                g.setColour ((sel ? Colours::accent : Colours::accent2).withAlpha (0.8f));
+                g.fillPath (hex);
             }
         }
     }
@@ -1770,12 +1776,12 @@ private:
     juce::Slider variation, swing;
     juce::TextButton newButton { "New variation (dice)" }, surpriseButton { "Surprise me" };
 
-    // ---------------------------------------------------------------- the character views (Groove map, Drummer)
-    int genView = 0;   // 0 = the groove map, 2 = More settings (every setting)
+    // ---------------------------------------------------------------- the character view (drummer shape + sliders)
+    int genView = 0;   // 0 = the drummer shape, 2 = More settings (every setting)
     juce::TextButton moreButton { "More settings" };
     juce::ComboBox drummerBox;
     juce::Rectangle<int> editingRect;
-    // what the map and sliders change: the selected section of the song, or the one groove
+    // what the shape and sliders change: the selected section of the song, or the one groove
     juce::String editingText() const
     {
         if (playingSong() && juce::isPositiveAndBelow (songSel, (int) song.size()))
@@ -1786,24 +1792,20 @@ private:
         }
         return "EDITING THIS GROOVE";
     }
-    groovechar::MapPad mapPad;
-    groovechar::AxisSlider swingAxis { "Straight", "Swung", Colours::motion, "Straight eighths .. a shuffle." },
-        pushAxis { "Laid back", "Pushed", Colours::character, "The backbeat behind the beat (laid back) or on top of it (pushed)." },
+    groovechar::Radar radar;
+    groovechar::AxisSlider pushAxis { "Laid back", "Pushed", Colours::character, "The backbeat behind the beat (laid back) or on top of it (pushed)." },
         looseAxis { "Tight", "Loose", Colours::accent2, "A machine (every hit exactly on time) .. a loose player (hands wander in time and level)." },
         hatsAxis { "Closed hats", "Open, washy", Colours::body, "The hi-hat foot: clamped shut .. loose, hats sizzling and opening." };
     static constexpr int kFillsSteps[5] { 0, 8, 4, 2, 1 };   // fills choices -> fillEvery
     static constexpr int kFillSizes[5] { 4, 3, 0, 1, 2 };    // fill size choices -> fillLength
-    groovechar::StepChoice fillsStep { "Fills", { "never", "8 bars", "4 bars", "2 bars", "every bar" }, "How often a fill comes" },
-        fillSizeStep { "Fill size", { "one hit", "pickup", "1 beat", "2 beats", "bar" }, "How long each fill is" };
+    groovechar::StepChoice fillSizeStep { "Fill size", { "one hit", "pickup", "1 beat", "2 beats", "bar" }, "How long each fill is" };
     double lastLiveRegen = 0.0;
-    bool mapDragging = false;
-    groovechar::MapPad::Mark dragFrom {};
-    static constexpr int kCharHeight = 390;
+    static constexpr int kCharHeight = 440;
     int genHeight() const { return genView == 2 ? kGenHeight : kCharHeight; }
 
     std::vector<juce::Component*> charControls()
     {
-        return { &mapPad, &swingAxis, &pushAxis, &looseAxis, &hatsAxis, &fillsStep, &fillSizeStep, &drummerBox };
+        return { &radar, &pushAxis, &looseAxis, &hatsAxis, &fillSizeStep, &drummerBox };
     }
     bool inView (juce::Component* c)
     {
@@ -1814,20 +1816,27 @@ private:
                                     (juce::Component*) &clearSong, (juce::Component*) &wholeSong, (juce::Component*) &dynamicsButton,
                                     (juce::Component*) &liveButton })
             if (c == k) return true;   // in every view
-        const bool mapOnly = c == &mapPad || c == &swingAxis || c == &pushAxis || c == &looseAxis || c == &hatsAxis
-                          || c == &fillsStep || c == &fillSizeStep || c == &drummerBox;
+        const bool mapOnly = c == &radar || c == &pushAxis || c == &looseAxis || c == &hatsAxis
+                          || c == &fillSizeStep || c == &drummerBox;
         return genView == 2 ? ! mapOnly : mapOnly;
     }
 
-    // swing as a two-way axis around the style's own: left = straighter, right = more swung
-    static float axisFromSwing (float sw, float own)
+    // the drummer's six corners (0..1) for a section: busy, ghost notes, fills, swing, cymbals, loud;
+    // where a setting is "the style's own", the corner shows where the style sits
+    static int fillsStepOf (int fillEvery)
     {
-        if (sw < 0.0f) return 0.0f;
-        if (sw > own + 1e-3f) return own < 0.999f ? (sw - own) / (1.0f - own) : 0.0f;
-        if (sw < own - 1e-3f) return own > 1e-3f ? -(own - sw) / own : 0.0f;
-        return 0.0f;
+        int fs = 0;
+        for (int i = 0; i < 5; ++i)
+            if (std::abs (kFillsSteps[i] - fillEvery) < std::abs (kFillsSteps[fs] - fillEvery)) fs = i;
+        return fs;
     }
-    static float swingFromAxis (float v, float own) { return v == 0.0f ? own : v > 0.0f ? own + v * (1.0f - own) : own * (1.0f + v); }
+    static float styleGhostsOf (const beatgen::Style& st) { return st.ghosts ? 0.35f : 0.05f; }
+    static std::array<float, groovechar::Radar::kAxes> shapeOf (const beatgen::Settings& s)
+    {
+        const auto& st = beatgen::styleOf (s.style);
+        return { s.variation, s.ghosts < 0.0f ? styleGhostsOf (st) : s.ghosts, (float) fillsStepOf (s.fillEvery) / 4.0f,
+                 s.swing < 0.0f ? st.swing : s.swing, s.cymbals < 0.0f ? 0.35f : s.cymbals, (s.loud + 1.0f) * 0.5f };
+    }
 
     struct DrummerShape { const char* name; const char* tip; float variation, ghosts; int fills; float swing, cymbals, push, loose, loud, hats; };
     // starting shapes (swing < 0 = the style's own); the style stays as chosen
@@ -1850,7 +1859,7 @@ private:
         moreButton.onClick = [this]
         {
             genView = moreButton.getToggleState() ? 2 : 0;
-            moreButton.setButtonText (genView == 2 ? "Back to the map" : "More settings");
+            moreButton.setButtonText (genView == 2 ? "Back to the drummer" : "More settings");
             settings->setValue ("genView", genView);
             settings->saveIfNeeded();
             showGenSettings();
@@ -1858,10 +1867,10 @@ private:
             resized();
             repaint();
         };
-        moreButton.setButtonText (genView == 2 ? "Back to the map" : "More settings");
+        moreButton.setButtonText (genView == 2 ? "Back to the drummer" : "More settings");
         addChildComponent (moreButton);
         drummerBox.setTextWhenNothingSelected ("Start from a drummer...");
-        drummerBox.setTooltip ("Sets the map and sliders like this kind of drummer; the style stays");
+        drummerBox.setTooltip ("Sets the shape and sliders like this kind of drummer; the style stays");
         for (int i = 0; i < 6; ++i) drummerBox.addItem (juce::String (kDrummers[i].name) + ": " + kDrummers[i].tip, i + 1);
         drummerBox.onChange = [this]
         {
@@ -1881,36 +1890,24 @@ private:
             characterChanged (true);
         };
         for (auto* c : charControls()) addChildComponent (c);
-        mapPad.onMove = [this] (bool done)
+        radar.names = { "Busy", "Ghost notes", "Fills", "Swing", "Cymbals", "Loud" };
+        radar.onChange = [this] (int axis, bool done)
         {
-            if (! mapDragging) { mapDragging = true; dragFrom = { gen.variation, gen.loud, gen.seed }; }
-            gen.variation = mapPad.x;
-            gen.loud = mapPad.y;
-            if (done)
+            const float v = radar.values[(size_t) axis];
+            switch (axis)
             {
-                mapDragging = false;
-                // where it was becomes a dot to go back to
-                if (std::abs (dragFrom.x - gen.variation) + std::abs (dragFrom.y - gen.loud) > 0.04f)
-                {
-                    mapPad.remember (dragFrom);
-                }
+                case 0: gen.variation = v; break;
+                case 1: gen.ghosts = v; break;
+                case 2: gen.fillEvery = kFillsSteps[juce::jlimit (0, 4, juce::roundToInt (v * 4.0f))]; break;
+                case 3: gen.swing = v; break;
+                case 4: gen.cymbals = v; break;
+                default: gen.loud = 2.0f * v - 1.0f; break;
             }
             characterChanged (done);
         };
-        mapPad.onPickMark = [this] (int i)
-        {
-            const auto m = mapPad.trail[(size_t) i];
-            mapPad.trail[(size_t) i] = { gen.variation, gen.loud, gen.seed };   // swap: where you were is a dot now
-            gen.variation = m.x;
-            gen.loud = m.y;
-            gen.seed = m.seed;
-            characterChanged (true);
-        };
-        swingAxis.onChange = [this] (bool done) { gen.swing = swingFromAxis (swingAxis.value, beatgen::styleOf (gen.style).swing); characterChanged (done); };
         pushAxis.onChange = [this] (bool done) { gen.push = pushAxis.value; characterChanged (done); };
         looseAxis.onChange = [this] (bool done) { gen.loose = looseAxis.value; characterChanged (done); };
         hatsAxis.onChange = [this] (bool done) { gen.hats = hatsAxis.value; characterChanged (done); };
-        fillsStep.onChange = [this] { gen.fillEvery = kFillsSteps[fillsStep.selected]; characterChanged (true); };
         fillSizeStep.onChange = [this] { gen.fillLength = kFillSizes[fillSizeStep.selected]; characterChanged (true); };
     }
 
@@ -1930,20 +1927,21 @@ private:
     void showCharacter()
     {
         const auto& st = beatgen::styleOf (gen.style);
-        mapPad.x = gen.variation;
-        mapPad.y = gen.loud;
-        swingAxis.value = axisFromSwing (gen.swing, st.swing);
         pushAxis.value = gen.push;
         looseAxis.value = gen.loose;
         hatsAxis.value = gen.hats;
-        int fs = 0, fz = 0;
+        int fz = 0;
         for (int i = 0; i < 5; ++i)
-        {
-            if (std::abs (kFillsSteps[i] - gen.fillEvery) < std::abs (kFillsSteps[fs] - gen.fillEvery)) fs = i;
             if (kFillSizes[i] == gen.fillLength) fz = i;
-        }
-        fillsStep.selected = fs;
         fillSizeStep.selected = fz;
+        radar.values = shapeOf (gen);
+        radar.style = { 0.3f, styleGhostsOf (st), 0.5f, st.swing, 0.35f, 0.5f };
+        auto pct = [] (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; };
+        static const char* fillWords[5] { "never", "every 8 bars", "every 4 bars", "every 2 bars", "every bar" };
+        radar.valueText = { pct (radar.values[0]), gen.ghosts < 0.0f ? juce::String ("the style's own") : pct (gen.ghosts),
+                            juce::String (fillWords[fillsStepOf (gen.fillEvery)]), pct (radar.values[3]),
+                            gen.cymbals < 0.0f ? juce::String ("the style's own") : pct (gen.cymbals),
+                            gen.loud < -0.05f ? "softer" : gen.loud > 0.05f ? "louder" : "as written" };
         for (auto* c : charControls()) c->repaint();
     }
 
@@ -1969,7 +1967,7 @@ private:
             cell (100, " ", tempo);
         }
         r.removeFromTop (8);
-        // the song first: click a section and the map below edits it
+        // the song first: click a section and the drummer below edits it
         layoutSongRows (r);
         r.removeFromTop (6);
         editingRect = r.removeFromTop (16);
@@ -1984,14 +1982,15 @@ private:
         actions.removeFromLeft (12);
         editSteps.setBounds (actions.removeFromLeft (110).reduced (0, 1));
         body.removeFromBottom (8);
-        mapPad.setBounds (body.removeFromLeft (juce::jmin (360, body.getWidth() * 2 / 5)));
+        radar.setBounds (body.removeFromLeft (juce::jmin (440, body.getWidth() / 2)));
         body.removeFromLeft (14);
-        const int rowH = juce::jlimit (18, 26, (body.getHeight() - 5 * 4) / 6);
-        for (juce::Component* c : { (juce::Component*) &swingAxis, (juce::Component*) &pushAxis, (juce::Component*) &looseAxis,
-                                    (juce::Component*) &hatsAxis, (juce::Component*) &fillsStep, (juce::Component*) &fillSizeStep })
+        const int rowH = juce::jlimit (18, 28, (body.getHeight() - 3 * 8) / 4);
+        body = body.withSizeKeepingCentre (body.getWidth(), 4 * rowH + 3 * 8);
+        for (juce::Component* c : { (juce::Component*) &pushAxis, (juce::Component*) &looseAxis,
+                                    (juce::Component*) &hatsAxis, (juce::Component*) &fillSizeStep })
         {
             c->setBounds (body.removeFromTop (rowH));
-            body.removeFromTop (c == &hatsAxis ? 8 : 4);
+            body.removeFromTop (8);
         }
     }
 
