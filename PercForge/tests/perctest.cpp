@@ -3,6 +3,7 @@
 // PercForge engine tests: multi-hit detection, channel strip, glue, velocity-aware sample picking.
 // Plain g++, no JUCE:  PercForge/tests/run.sh
 #include "DrumEngine.h"
+#include "Sounds.h"
 #include "FootTech.h"
 #include "Trigger.h"
 #include "MultiHit.h"
@@ -1370,6 +1371,22 @@ static void testSnareBuzz()
 
 // cymbal spots: each stroke reshaped a little (a short comb that sweeps as the plate wobbles), same level, finite;
 // 0 = exactly as before
+// a sound from the library on a pad (the engine's bare defaults aren't real drums)
+static void useSound (Engine& e, int pad, const char* category, const char* name)
+{
+    for (const auto& t : templates())
+        if (std::string (t.category) == category && std::string (t.name) == name)
+        {
+            const auto note = e.pads[(size_t) pad].note;
+            const auto bus = e.pads[(size_t) pad].bus;
+            e.pads[(size_t) pad] = t.params;
+            e.pads[(size_t) pad].note = note;
+            e.pads[(size_t) pad].bus = bus;
+            return;
+        }
+    check (false, "useSound: no such sound");
+}
+
 static void testCymbalSpots()
 {
     auto run = [] (float spots, int pad)
@@ -1378,6 +1395,8 @@ static void testCymbalSpots()
         auto& e = *ePtr;
         e.prepare (48000.0);
         e.cymbalSpots = spots;
+        useSound (e, 10, "Rock", "Crash"); useSound (e, 12, "Rock", "Ride"); useSound (e, 14, "Rock", "China");
+        useSound (e, 4, "Rock", "Hat Closed"); useSound (e, 0, "Rock", "Rock Kick");
         std::vector<float> L (96000), R (96000);
         e.triggerPad (pad, 0.8f);
         e.render (L.data(), R.data(), 48000);
@@ -1415,6 +1434,10 @@ static void testKickPunch()
         auto& e = *ePtr;
         e.prepare (48000.0);
         e.kickPunch = punch;
+        // a tight kick with no sub of its own, like the recorded metal kicks the punch is for (the generated kicks
+        // already have a sine sweep under them, which the punch only adds a little to)
+        useSound (e, 0, "Metal", "Metal Kick"); useSound (e, 1, "Metal", "Metal Snare");
+        e.pads[0].toneLevel = 0.0f;
         e.pads[0].bus = 0; e.pads[1].bus = 1;
         std::vector<float> L (24000), R (24000);
         for (int k = 0; k < 6; ++k)   // a quick double-kick run, then let it ring
@@ -1432,7 +1455,9 @@ static void testKickPunch()
     };
     const auto k0 = run (0.0f, 0), k1 = run (1.0f, 0), s0 = run (0.0f, 1), s1 = run (1.0f, 1);
     bool finite = true; for (float x : k1) finite = finite && std::isfinite (x) && std::abs (x) < 8.0f;
-    check (finite && low (k1) > low (k0) * 1.5 + 1e-4, "kick punch: more low end under the kick", low (k1) / std::max (1e-9, low (k0)));
+    // against a kick with its own body: about +2 dB below 60 Hz (the test once ran on a kick with no low end at all)
+    const double upDb = 20.0 * std::log10 (low (k1) / std::max (1e-9, low (k0)));
+    check (finite && upDb > 1.5, "kick punch: more low end under the kick (dB)", upDb);
     double d = 0; for (size_t i = 0; i < s0.size(); ++i) d += std::abs (s0[i] - s1[i]);
     check (d == 0.0, "kick punch: not on the snare");
 }
@@ -1513,6 +1538,29 @@ static void testPolyrhythms()
            "polyrhythm: the fill keeps its place");
     const auto back = songFromText (songToText ({ s }));
     check (back.size() == 1 && back[0].poly == s.poly && back[0].polyVoice == 2, "polyrhythm survives the song text");
+}
+
+// the generated tone layer rings out (a shadowed toneCoef once cut every electronic kick / tom / cowbell to a click)
+static void testToneRings()
+{
+    for (const char* name : { "Sub Boom", "Kick", "Tom", "Cowbell" })
+    {
+        const SoundTemplate* t = nullptr;
+        for (const auto& x : templates()) if (std::string (x.category) == "Electronic Drums" && std::string (x.name) == name) t = &x;
+        if (t == nullptr) { check (false, (std::string ("tone rings: no template ") + name).c_str()); continue; }
+        auto e = std::make_unique<Engine>();
+        e->prepare (48000.0);
+        e->pads[0] = t->params;
+        e->pads[0].note = 36;
+        e->noteOn (36, 0.8f);
+        std::vector<float> L (14400), R (14400);
+        for (int i = 0; i < 14400; i += 256) e->render (L.data() + i, R.data() + i, std::min (256, 14400 - i));
+        double early = 0, late = 0;
+        for (int i = 0; i < 2400; ++i) early += L[(size_t) i] * L[(size_t) i];
+        for (int i = 4800; i < 9600; ++i) late += L[(size_t) i] * L[(size_t) i];
+        const double drop = 10.0 * std::log10 ((early / 2400 + 1e-20) / (late / 4800 + 1e-20));
+        check (drop < 30.0, (std::string ("tone rings: electronic ") + name + " still sounds 100-200 ms after the hit (drop in dB)").c_str(), drop);
+    }
 }
 
 static void testCharacter()
@@ -1637,6 +1685,7 @@ int main()
     testCharacter();
     testGridEdits();
     testPolyrhythms();
+    testToneRings();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();

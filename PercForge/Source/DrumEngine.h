@@ -631,7 +631,7 @@ public:
             clickEnv *= clickCoef;
             if (swellDone)
             {
-                toneAmp  *= strokeLpCoef;
+                toneAmp  *= toneCoef;
                 noiseEnv *= noiseCoef;
                 fmEnv    *= fmCoef;
                 fEnv     *= fEnvCoef;
