@@ -185,15 +185,13 @@ the matching pads. The folder is remembered for next time (it is a PercForge set
 
 ![Grooves page with the beat generator](../docs/screenshots/percforge-grooves.jpg)
 
-Three views (top right of the generator):
-- **Groove map**: drag one dot. Across = simple .. busy, up = soft .. loud (soft backbeats turn cross-stick, loud ones
-  rimshots). Numbered dots mark where you were: click one to go back. Sliders for the rest, each with "as the style is
-  written" in the middle (double-click to go back there): straight .. swung, laid back .. pushed, tight (a machine) ..
-  loose, closed hats .. open and washy. Fills and fill size are a row of choices.
-- **Drummer**: the drummer's character as a shape: busy, ghost notes, fills, swing, cymbals, pushed. Drag a corner out
-  for more of it; the dashed shape is the style as written. Start from a drummer (Session, Jazz, Punk, Funk, Metal,
-  Reggae) and pull it from there.
-- **More**: every setting, as before.
+One panel: on top style, part, length and **Drummer** (start from a kind of drummer: Session, Jazz, Punk, Funk, Metal,
+Reggae). Below it the song: with **Play the song** on, click a section and everything under it edits that section (the
+orange line says which one; each section shows its own little map dot). Then the **groove map**: drag the dot, across =
+simple .. busy, up = soft .. loud (soft backbeats turn cross-stick, loud ones rimshots); numbered dots mark where you were
+(click one to go back). Sliders for the rest, "as the style is written" in the middle (double-click to go back there):
+straight .. swung, laid back .. pushed, tight (a machine) .. loose, closed hats .. open and washy; fills and fill size as
+a row of choices. **More settings** (top right) shows every setting as rows.
 
 The groove changes while you drag, and you hear it from the next loop.
 

@@ -1,7 +1,7 @@
 #pragma once
 // The Grooves page's character controls: the groove map (Simple .. Busy across, Soft .. Loud up), sliders for the
 // axes that go two ways from "as the style plays it" (straight .. swung, laid back .. pushed, tight .. loose,
-// closed .. washy hats), step choices (fills), and the drummer's shape (six corners dragged out for more of each).
+// closed .. washy hats) and step choices (fills).
 // They only draw and report; GroovesView maps them onto beatgen::Settings.
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "HardwareLook.h"
@@ -268,110 +268,4 @@ private:
     juce::StringArray steps;
 };
 
-// ---------------------------------------------------------------- the drummer's shape: six corners 0..1
-class Radar : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    static constexpr int kAxes = 6;
-    std::array<float, kAxes> values {}, style {};   // style = the style as written (drawn dashed)
-    std::array<juce::String, kAxes> names, valueText;
-    std::function<void (int axis, bool done)> onChange;
-    int lastMoved = -1;
-
-    Radar() { setTooltip ("The drummer's character: drag a corner out for more of it, in for less. Dashed = the style as written."); }
-
-    void paint (juce::Graphics& g) override
-    {
-        const auto c = centre();
-        const float R = radius();
-        g.setColour (Colours::outline);
-        for (float ring : { 0.25f, 0.5f, 0.75f, 1.0f })
-            g.strokePath (shape ([ring] (int) { return ring; }), juce::PathStrokeType (1.0f));
-        for (int i = 0; i < kAxes; ++i) g.drawLine ({ c, at (i, 1.0f) }, 1.0f);
-        juce::Path dashed;
-        const float dash[] { 5.0f, 4.0f };
-        juce::PathStrokeType (1.5f).createDashedStroke (dashed, shape ([this] (int i) { return style[(size_t) i]; }), dash, 2);
-        g.setColour (Colours::dimText);
-        g.fillPath (dashed);
-        const auto mine = shape ([this] (int i) { return values[(size_t) i]; });
-        g.setColour (Colours::accent2.withAlpha (0.25f));
-        g.fillPath (mine);
-        g.setColour (Colours::accent2);
-        g.strokePath (mine, juce::PathStrokeType (2.0f));
-        for (int i = 0; i < kAxes; ++i)
-        {
-            const auto q = at (i, values[(size_t) i]);
-            const bool hot = i == lastMoved;
-            g.setColour (hot ? Colours::accent : Colours::accent2);
-            g.fillEllipse (q.x - 6.0f, q.y - 6.0f, 12.0f, 12.0f);
-            const auto lp = at (i, 1.0f) + (at (i, 1.0f) - c) * (18.0f / R);
-            g.setColour (hot ? Colours::accent : Colours::text);
-            g.setFont (font (12.0f, true));
-            g.drawText (names[(size_t) i], juce::Rectangle<float> (lp.x - 60.0f, lp.y - 12.0f, 120.0f, 14.0f), juce::Justification::centred);
-            g.setColour (Colours::dimText);
-            g.setFont (font (10.0f));
-            g.drawText (valueText[(size_t) i], juce::Rectangle<float> (lp.x - 60.0f, lp.y + 1.0f, 120.0f, 12.0f), juce::Justification::centred);
-        }
-    }
-    void mouseDown (const juce::MouseEvent& e) override
-    {
-        // the nearest corner (or axis) to the click
-        float best = 1e9f;
-        dragAxis = -1;
-        for (int i = 0; i < kAxes; ++i)
-        {
-            const float d = at (i, values[(size_t) i]).getDistanceFrom (e.position);
-            if (d < best) { best = d; dragAxis = i; }
-        }
-        if (best > 26.0f)
-        {
-            // not on a corner: the axis nearest the click direction
-            const auto v = e.position - centre();
-            float bestDot = -2.0f;
-            for (int i = 0; i < kAxes; ++i)
-            {
-                const auto a = at (i, 1.0f) - centre();
-                const float dt = (v.x * a.x + v.y * a.y) / (std::sqrt (v.x * v.x + v.y * v.y) * radius() + 1e-6f);
-                if (dt > bestDot) { bestDot = dt; dragAxis = i; }
-            }
-        }
-        mouseDrag (e);
-    }
-    void mouseDrag (const juce::MouseEvent& e) override
-    {
-        if (dragAxis < 0) return;
-        const auto a = at (dragAxis, 1.0f) - centre();
-        const auto v = e.position - centre();
-        values[(size_t) dragAxis] = juce::jlimit (0.0f, 1.0f, (v.x * a.x + v.y * a.y) / (radius() * radius()));
-        lastMoved = dragAxis;
-        repaint();
-        if (onChange) onChange (dragAxis, false);
-    }
-    void mouseUp (const juce::MouseEvent&) override
-    {
-        if (dragAxis >= 0 && onChange) onChange (dragAxis, true);
-        dragAxis = -1;
-    }
-
-private:
-    int dragAxis = -1;
-    juce::Point<float> centre() const { return getLocalBounds().toFloat().getCentre(); }
-    float radius() const { return juce::jmin ((float) getWidth() * 0.5f - 60.0f, (float) getHeight() * 0.5f - 28.0f); }
-    juce::Point<float> at (int i, float v) const
-    {
-        const float a = -juce::MathConstants<float>::halfPi + juce::MathConstants<float>::twoPi * (float) i / (float) kAxes;
-        return centre() + juce::Point<float> (std::cos (a), std::sin (a)) * (radius() * v);
-    }
-    template <typename F> juce::Path shape (F valueOf) const
-    {
-        juce::Path p;
-        for (int i = 0; i < kAxes; ++i)
-        {
-            const auto q = at (i, juce::jmax (0.02f, valueOf (i)));
-            if (i == 0) p.startNewSubPath (q); else p.lineTo (q);
-        }
-        p.closeSubPath();
-        return p;
-    }
-};
 } // namespace groovechar
