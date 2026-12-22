@@ -433,7 +433,7 @@ inline Reading analyse (const Heard& h, double tempoHint = 0.0, double keepDownb
             }
         std::sort (r.accents.begin(), r.accents.end());
     }
-    r.heard = r.confidence > 1.6f && N >= 2.0 * T * std::min (K, 8);
+    r.heard = r.confidence > 1.5f && N >= 2.0 * T * std::min (K, 8);
     return r;
 }
 
@@ -514,7 +514,7 @@ public:
             // enough heard: two bars and 3.5 s (a bar after a pause, when the tempo is known), the reading steady
             const double bar = r.barTatums * r.tatumHops;
             const double need = state == State::paused ? bar : std::max (2.0 * bar, 350.0);
-            if (steady >= 25 && playedFor (h) >= need)
+            if (steady >= 16 && playedFor (h) >= need)
             {
                 s.newMeter = ! now.heard || ! now.sameMeter (r);
                 now = r;

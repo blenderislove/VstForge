@@ -101,6 +101,19 @@ public:
         g.setColour (Colours::text);
         g.setFont (juce::FontOptions (13.0f));
         g.drawText (detail, s, juce::Justification::centredLeft, true);
+        // what comes in: a level meter (-60 .. 0 dB) and the notes heard lately
+        {
+            auto m = meterRect.toFloat();
+            g.setColour (Colours::lcd);
+            g.fillRoundedRectangle (m, 3.0f);
+            const float db = proc.jam.listening.load() ? proc.jam.inputDb : -100.0f;
+            const float x = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+            g.setColour (db > -3.0f ? Colours::blood : db > -60.0f ? Colours::accent2 : Colours::outline);
+            g.fillRoundedRectangle (m.withWidth (juce::jmax (2.0f, m.getWidth() * x)), 3.0f);
+            g.setColour (Colours::dimText);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText ("IN", meterRect.translated (0, -12).withHeight (12), juce::Justification::centredLeft, false);
+        }
         g.setColour (Colours::dimText);
         g.setFont (juce::FontOptions (11.0f));
         g.drawText ("Drums early by", earlyLabel, juce::Justification::centredRight, false);
@@ -118,6 +131,8 @@ public:
         auto top = r.removeFromTop (50);
         listenButton.setBounds (top.removeFromLeft (150).reduced (0, 4));
         top.removeFromLeft (10);
+        meterRect = top.removeFromRight (120).withSizeKeepingCentre (110, 10).translated (0, 6);
+        top.removeFromRight (8);
         statusRect = top;
         r.removeFromTop (8);
         auto opts = r.removeFromTop (26);
@@ -175,8 +190,31 @@ private:
         switch (ses.shown)
         {
             case S::off:       h = "Switch Listen on and play"; d = "The drummer joins you on the 1 after a couple of bars"; break;
-            case S::listening: h = r.heard ? "Hearing " + what : "Listening... play something";
-                               d = r.heard ? juce::String ("Keep going: coming in on the 1") : juce::String ("A steady rhythm: strums, a riff, chugs"); break;
+            case S::listening:
+                if (ses.noInput.load())
+                {
+                    h = "Nothing is connected to PercForge's input";
+                    d = "Route your guitar in: a send from the guitar track to this track (channels 1/2); check the FX's input pins";
+                }
+                else if (ses.quietFor > 2.0f)
+                {
+                    h = "Listening... no sound coming in";
+                    d = "Check the send from your guitar track (channels 1/2) and that the guitar track is armed, monitoring on";
+                }
+                else if (r.heard)
+                {
+                    h = "Hearing " + what;
+                    d = "Keep going: coming in on the 1";
+                }
+                else
+                {
+                    const auto& gs = ses.guess;
+                    h = "Hearing you: " + juce::String (ses.notesHeard) + " notes in the last 4 s";
+                    d = gs.confidence > 1.2f && gs.bpm() > 0.0
+                            ? "Feels like " + juce::String (jam::meterText (gs)) + " at about " + juce::String (juce::roundToInt (gs.bpm())) + " BPM: keep it steady"
+                            : juce::String ("Keep a steady rhythm: strums, a riff, chugs");
+                }
+                break;
             case S::comingIn:  h = "Coming in: " + what; d = juce::String (ses.styleName()) + " from the next 1"; break;
             case S::playing:   h = "Playing along: " + what;
                                d = juce::String (ses.styleName()) + (ses.kickOnAccents && ! ses.set.kickBeats.empty() ? ", kick on your accents" : "")
@@ -190,6 +228,7 @@ private:
         addButton.setEnabled (any);
         removeButton.setEnabled (any);
         if (h != headline || d != detail) { headline = h; detail = d; repaint (statusRect); }
+        repaint (meterRect.expanded (2, 14));
     }
 
     void keepThis()
@@ -272,6 +311,6 @@ private:
     juce::TextButton keepButton { "Keep this" }, otherButton { "Something else" }, openButton { "Open in beat generator" },
         addButton { "Add to song" }, removeButton { "Remove" };
     juce::ComboBox keptBox;
-    juce::Rectangle<int> statusRect, earlyLabel, keptLabel, helpRect;
+    juce::Rectangle<int> statusRect, meterRect, earlyLabel, keptLabel, helpRect;
     juce::String headline, detail;
 };

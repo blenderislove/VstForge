@@ -78,6 +78,12 @@ public:
     enum class Shown { off, listening, comingIn, playing, paused };
     Shown shown = Shown::off;
     Reading heard;                           // what it hears (heard.heard = a steady pulse)
+    // what comes in, for the meter and the help line: set by the audio thread / each tick
+    std::atomic<bool> noInput { false };     // audio thread: the plugin's input is not connected (fed silence)
+    float inputDb = -100.0f;                 // the loudest 10 ms of the last 0.2 s
+    float quietFor = 0.0f;                   // seconds with nothing (below -60 dB) coming in
+    int notesHeard = 0;                      // note starts in the last 4 s
+    Reading guess;                           // the best reading so far, even if not steady yet
     int style = -1;                          // the style playing
     beatgen::Settings set;                   // the groove playing (this pass)
     std::shared_ptr<perc::GrooveSeq> current;   // the pass playing (or about to)
@@ -102,6 +108,18 @@ public:
         if (! listening.load()) return;
         drive.early.store (earlyMs * 0.001 * sr);
         const auto h = read (ear);
+        {
+            // the meter, and whether anything comes in at all
+            float top = -100.0f;
+            for (int i = std::max (0, h.size() - 20); i < h.size(); ++i) top = std::max (top, h.lvl[(size_t) i]);
+            inputDb = top;
+            quietFor = top < -60.0f ? quietFor + 0.05f : 0.0f;
+            const float thr = 0.3f * detail::percentile (h.on, 0.97f);
+            notesHeard = 0;
+            for (int i = std::max (1, h.size() - 400); i + 1 < h.size(); ++i)
+                if (h.on[(size_t) i] > thr && thr > 0.5f && h.on[(size_t) i] > h.on[(size_t) i - 1] && h.on[(size_t) i] >= h.on[(size_t) i + 1]) ++notesHeard;
+            if (++guessTick % 5 == 0) guess = analyse (h, conductor.tempo);   // a guess for the screen, a few times a second
+        }
         const auto st = conductor.step (h);
         if (conductor.now.heard) heard = conductor.now;
         else if (! st.start && shown == Shown::listening) heard = {};
@@ -171,6 +189,7 @@ public:
     std::string styleName() const { return style >= 0 ? beatgen::styleOf (style).name : std::string(); }
 
 private:
+    int guessTick = 0;
     std::shared_ptr<perc::GrooveSeq> queued;
     beatgen::Settings queuedSet;
     std::deque<std::shared_ptr<perc::GrooveSeq>> alive;   // the last few, so the audio thread never holds a freed one

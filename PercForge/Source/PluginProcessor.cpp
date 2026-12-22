@@ -731,9 +731,10 @@ int PercForgeProcessor::collectTriggers (juce::AudioBuffer<float>& buffer, int n
     const bool jamming = jam.listening.load();
     if (getBusCount (true) == 0 || ! getBus (true, 0)->isEnabled())
     {
-        // the jam's clock keeps running on silence
+        // the jam's clock keeps running on silence (and the Jam tab says the input isn't connected)
         if (jamming)
         {
+            jam.noInput.store (true);
             static const float zeros[256] {};
             for (int i = 0; i < numSamples; i += 256) jam.ear.process (zeros, nullptr, juce::jmin (256, numSamples - i));
         }
@@ -743,6 +744,7 @@ int PercForgeProcessor::collectTriggers (juce::AudioBuffer<float>& buffer, int n
     if (jamming)
     {
         // your playing goes to the jam's ear only (the trigger lanes would play drums on every strum)
+        jam.noInput.store (false);
         jam.ear.process (in.getReadPointer (0), in.getNumChannels() > 1 ? in.getReadPointer (1) : nullptr, numSamples);
         return 0;
     }
