@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -225,6 +226,16 @@ public:
     perc::GroovePlayer groovePlayer;
     // Jam: the drummer listens to the Trigger input (your guitar) and plays along (JamSession.h; ticked by the timer)
     jam::Session jam;
+    // the Grooves page's lanes: muted / soloed notes of the groove preview (message thread), and what the audio thread
+    // leaves out (a muted lane, or not soloed while others are). Your playing and the trigger lanes are never muted.
+    std::set<int> laneMute, laneSolo;
+    std::array<std::atomic<bool>, 128> laneSilent {};
+    void updateLanes()
+    {
+        for (int n = 0; n < 128; ++n)
+            laneSilent[(size_t) n].store (laneMute.count (n) > 0 || (! laneSolo.empty() && laneSolo.count (n) == 0));
+    }
+    bool laneHeard (int note) const { return ! laneSilent[(size_t) (note & 127)].load(); }
     std::atomic<double> hostBpm { 0.0 };   // the song's tempo (0 = the host has none), for the beat generator
     // the processor keeps every sequence handed to the player until the audio thread has let go of it
     void playGroove (std::shared_ptr<perc::GrooveSeq> seq, double fromSeconds = 0.0)

@@ -82,7 +82,7 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   only: tuplets n over m beats, groupings of n steps across bar lines, polymeter = the voice's own line looped in n steps)
   + `polyVoice` (`polyVoiceName`), `addPolyrhythm` after `playWithLimbs` (the voice's own hits outside fills make way;
   no count-in), GroovesView `polyBox` / `polyVoiceBox` in both views; perctest `testPolyrhythms`; exact float compares go
-  through `common/FloatCmp.h` (`fcmp::isZero/same/differs`: the builds use JUCE's -Wfloat-equal); GroovesView: a click in the notes lanes (generator only, `gridSpotAt` / `editGrid`, snapped to the
+  through `common/FloatCmp.h` (`fcmp::isZero/same/differs`: the builds use JUCE's -Wfloat-equal); lane M/S in the notes picture (`laneButtonAt`; processor `laneMute`/`laneSolo` -> `laneSilent` filters groove-preview notes only; `heardOnly` = the dragged file without them); GroovesView: a click in the notes lanes (generator only, `gridSpotAt` / `editGrid`, snapped to the
   section style's steps) adds / takes out / undoes, right-click `gridMenu` (add a lane: `extraLanes`, undo), the header row
   moves the cursor; tested in perctest `testGridEdits`; Jam tab (`JamView.h`, `jamMode`): the processor's `jam::Session`
   (`JamSession.h`, ticked by the processor's 20 Hz timer, so it runs with the window closed): `Jam.h` = `Ear` (audio
@@ -92,11 +92,11 @@ never `styles()[id]`; saved as text in the user setting `userStyles`, a deleted 
   1 = the first note after a silence, else kept, else strongest; the grid from the last ~3.5 s), `Conductor` (comes in
   after 2 bars and 3.5 s of a steady reading, follows drift, stops on 0.3 s of silence or no new note for 1.5 bars,
   changes bar after 1.5 s of a new reading), `Drive` + `Lock` (audio thread: starts the queued pass on the next 1 with a
-  negative start time, keeps the groove's quarters on the heard grid via `GroovePlayer::setRate` (+ seek on big errors),
+  negative start time; `countSeq` = counted in: starts the intro now and writes the grid, its 1 = now + early, `countStart`, keeps the groove's quarters on the heard grid via `GroovePlayer::setRate` (+ seek on big errors),
   `early` = latency); Session: style per meter (`stylesFor`: liked for that meter, the generator's style, then the
   list), 4-bar passes queued each loop (busy -> variation/ghosts, accents -> `kickBeats`), "Keep this" (`Kept`, user
-  settings `jamKept` / `jamLiked` / `jamKick` / `jamBusy` / `jamLive` / `jamEarly`), "Something else"; `tests/jamtest.cpp`
-  (Karplus-Strong riffs in every meter, play-along timing, drift, pause/resume, the session); konnakol bubbles: the editor
+  settings `jamKept` / `jamLiked` / `jamKick` / `jamBusy` / `jamLive` / `jamEarly`), "Something else"; counted in (`Session::countIn`, default; `meters()` append only, `readingFor`, user settings `jamCount/jamBpm/jamMeter/jamAlone/jamClick/jamStop`): `makeIntro` = count-in bar + `aloneBars` bars (soft hats), the first pass queued 0.2 s before they end from `feelOnGrid` (accents/busy on the known grid), passes re-read the last 2 bars; stopping (both modes) = no note for `stopBars` bars + 0.5 s silence (0 = never); after a pause the first note is the new 1 (`lastNoteHop`); `tests/jamtest.cpp`
+  (`testCountIn`; Karplus-Strong riffs in every meter, play-along timing, drift, pause/resume, the session); konnakol bubbles: the editor
   passes the syllable just played (`GroovesView::sayShown`) to `DrumKitView::say` (drawn over `Drummer::overHead`); deterministic
   per seed; GM notes), `Presets.h` = Drum page section / Mixer / Humanize presets as
   "id=value" strings (applied over the section's reset by `applyValues`) and e-drum `midiMaps()` (incoming note -> pad note,

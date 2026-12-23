@@ -437,6 +437,61 @@ inline Reading analyse (const Heard& h, double tempoHint = 0.0, double keepDownb
     return r;
 }
 
+// ---------------------------------------------------------------- what you played on a grid you were counted in to
+// The tempo and the 1 are known (count-in): where you accent and how busy you play in [fromSample, toSample) of the
+// Ear's clock. quarterSamples / downbeatSample = the grid; stepQ = the steps accents snap to (0.25 = 16ths, 1/3 triplets).
+struct Feel
+{
+    std::vector<double> accents;   // quarters from the 1 (within a bar)
+    float busy = 0.0f;             // notes per quarter
+    int notes = 0;
+};
+inline Feel feelOnGrid (const Heard& h, double hopSamples, double quarterSamples, double downbeatSample, double barQuarters,
+                        double fromSample, double toSample, double stepQ, double lagHops = 0.5)
+{
+    Feel f;
+    if (h.size() < 8 || quarterSamples <= 0.0 || hopSamples <= 0.0) return f;
+    const float thr = std::max (0.5f, 0.3f * detail::percentile (h.on, 0.97f));
+    const int steps = std::max (1, (int) std::lround (barQuarters / stepQ));
+    std::vector<float> sum ((size_t) steps, 0.0f);
+    for (int i = 1; i + 1 < h.size(); ++i)
+    {
+        const float v = h.on[(size_t) i];
+        if (! (v > thr && v > h.on[(size_t) i - 1] && v >= h.on[(size_t) i + 1])) continue;
+        // one note = the biggest rise within +-60 ms (a strum and its ringing make several small ones)
+        bool biggest = true;
+        for (int j = std::max (0, i - 6); j <= std::min (h.size() - 1, i + 6) && biggest; ++j)
+            if (j != i && (h.on[(size_t) j] > v || (h.on[(size_t) j] >= v && j < i))) biggest = false;
+        if (! biggest) continue;
+        const double t = ((double) (h.first + i) - lagHops + 0.5) * hopSamples;
+        if (t < fromSample || t >= toSample) continue;
+        ++f.notes;
+        double q = std::fmod ((t - downbeatSample) / quarterSamples, barQuarters);
+        if (q < 0.0) q += barQuarters;
+        const int st = (int) std::lround (q / stepQ) % steps;
+        sum[(size_t) st] += v + 0.5f * h.low[(size_t) i];   // the low string counts more: chugs, root notes
+    }
+    const double quarters = (toSample - fromSample) / quarterSamples;
+    f.busy = (float) (f.notes / std::max (0.5, quarters));
+    const float top = *std::max_element (sum.begin(), sum.end());
+#ifdef JAM_DEBUG
+    std::printf ("  feel %d notes:", f.notes); for (float v : sum) std::printf (" %.0f", v); std::printf ("\n");
+#endif
+    if (top > 0.0f)
+        for (int st = 0; st < steps; ++st)
+            if (sum[(size_t) st] > 0.45f * top) f.accents.push_back (st * stepQ);
+    return f;
+}
+// the newest note start (absolute hop), or -1
+inline double lastNoteHop (const Heard& h, int withinHops)
+{
+    const float thr = std::max (0.5f, 0.3f * detail::percentile (h.on, 0.97f));
+    for (int i = h.size() - 2; i >= std::max (1, h.size() - withinHops); --i)
+        if (h.on[(size_t) i] > thr && h.on[(size_t) i] > h.on[(size_t) i - 1] && h.on[(size_t) i] >= h.on[(size_t) i + 1])
+            return (double) (h.first + i);
+    return -1.0;
+}
+
 // ---------------------------------------------------------------- the grid the drums follow (message -> audio thread)
 struct Grid
 {
@@ -485,6 +540,7 @@ public:
     State state = State::off;
     Reading now;            // the last reading used
     double tempo = 0.0;     // the tempo followed (quarter bpm), kept through pauses
+    int stopBars = 2;       // bars without a note (and silence) before the drums stop; 0 = never
 
     void listen (bool on) { state = on ? State::waiting : State::off; steady = 0; if (! on) tempo = 0.0; }
 
@@ -493,17 +549,18 @@ public:
     {
         Step s;
         if (state == State::off) return s;
-        // 0.3 s of silence, or no new note for a bar and a half, = you stopped
-        const bool quiet = silentFor (h, 30)
-                        || (state == State::playing && noNotesFor (h, (int) std::max (150.0, 1.5 * now.barTatums * now.tatumHops)));
-        if (state == State::playing && quiet)
+        // you stopped = no new note for stopBars bars and half a second of silence (a pause inside a riff, or a chord
+        // left ringing, is not stopping); 0 = never stop by itself
+        const bool quiet = silentFor (h, 30);
+        if (state == State::playing && stopBars > 0
+            && noNotesFor (h, (int) std::max (100.0, stopBars * now.barTatums * now.tatumHops)) && silentFor (h, 50))
         {
             state = State::paused;
             s.stop = true;
             steady = 0;
             return s;
         }
-        if (quiet) { steady = 0; return s; }
+        if (quiet) { if (state != State::playing) steady = 0; return s; }   // a rest: keep going, don't re-read
         auto r = analyse (h, tempo, state == State::playing ? now.downbeatHop : -1.0, now.barTatums);
         if (! r.heard) { steady = 0; return s; }
         const bool same = last.heard && last.sameMeter (r) && std::abs (r.bpm() / last.bpm() - 1.0) < 0.03;
@@ -603,6 +660,10 @@ public:
     std::atomic<bool> stopNow { false };
     std::atomic<double> early { 0.0 };                          // samples the drums play ahead (latency)
     std::atomic<bool> running { false };                        // the jam's groove is playing
+    // count-in: start this now (the tempo is yours, set before), and the grid with its 1 here; countStart = the
+    // Ear's clock where the drums started (-1 until then)
+    std::atomic<const perc::GrooveSeq*> countSeq { nullptr };
+    std::atomic<double> countQuarter { 0.0 }, countBarQuarters { 4.0 }, countStart { -1.0 };
 
     // before player.collect(); now = the Ear's clock at the start of this block (after it heard this block)
     void process (perc::GroovePlayer& player, double now, int n, double sr)
@@ -616,6 +677,22 @@ public:
         if (const auto* s = startSeq.exchange (nullptr)) pending = s;
         Grid g;
         if (grid.read (g)) lastGrid = g;
+        if (const auto* c = countSeq.exchange (nullptr))
+        {
+            // counted in: the drums start at this block; what you play comes back `early` later on the Ear's clock
+            lastGrid.quarter = countQuarter.load();
+            lastGrid.barQuarters = countBarQuarters.load();
+            lastGrid.downbeat = now + early.load();
+            grid.write (lastGrid);   // (the session doesn't write the grid while it counts you in)
+            pending = nullptr;
+            player.setLoop (true);
+            player.setRate ((60.0 / c->bpm * sr) / lastGrid.quarter);
+            player.play (c, 0.0);
+            running.store (true);
+            startedAt = true;
+            countStart.store (now);
+            return;
+        }
         g = lastGrid;
         if (! g.valid()) return;
         const double e = early.load();
