@@ -314,6 +314,35 @@ come back: counted in, your first note is the 1 and they join on the next one.
 
 The jam keeps going with the PercForge window closed. While listening, the Trigger lanes are off.
 
+## Undo, favourites
+
+In the beat generator **Undo** / **Redo** step back and forth through the grooves you made (every Surprise me, dice
+and change, the last 50). **Favourites**: **Keep this groove** remembers the groove you hear (style, part, the drummer,
+fills, tempo, your grid changes); pick one from the same menu to bring it back, or **Forget** it.
+
+## Practice on your e-drums
+
+Switch on **Practice** (next to Keep playing when closed), play a groove (a MIDI file, the beat generator or the jam)
+and play along on your drums. Every note you play is marked on the groove's lanes: green = on time (within 15 ms),
+yellow = a bit off, red = off, a grey ring = a note the groove doesn't have there. Each lane shows how early or late you
+are on that drum and how steady (+- ms); the top line gives the share of notes within 20 ms and your overall lean.
+Your audio interface makes everything look a little late: while playing well, press **Zero it** to count your average
+as on time. Mute (M) the lanes you play to hear only the rest of the kit.
+
+## The 3D kit's camera
+
+Drag on empty space to turn the kit, right-drag (or shift-drag, middle-drag) to move it, the wheel to come closer or go
+further (right up to the drummer's face), double-click to go back. **Camera** gives cameras that move by themselves:
+**Round the kit**, **On the face** (up close, following the head through a headbang, finding an angle no cymbal hides),
+**Far away**, and **Director**, who cuts to the action: the feet in a double-kick run, the toms in a fill, the face when it
+gets wild, the cymbal on a big crash, with a jolt on big hits (**Shake on big hits**). Touch the view with the mouse and
+the camera is yours again, where it was. A moving camera draws the kit a little less smooth.
+
+## Full screen notes
+
+**Full screen** on the notes picture (top right) spreads the lanes over the whole window, for a long song or a busy
+groove; **Back** or Esc returns. M / S, the grid and Practice all work there.
+
 ## Lanes: mute and solo
 
 Every lane of the notes picture (My MIDI files, the beat generator, the jam) has **M** (mute) and **S** (solo): hear the

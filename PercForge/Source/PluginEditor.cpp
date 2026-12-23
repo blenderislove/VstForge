@@ -169,13 +169,17 @@ PercForgeEditor::PercForgeEditor (PercForgeProcessor& p)
     kitView.setDrummerShown ((bool) proc.apvts.state.getProperty ("showDrummer", true));
     kitView.onDrummerShown = [this] (bool on) { proc.apvts.state.setProperty ("showDrummer", on, nullptr); };
     kitView.setMulticam ((bool) proc.apvts.state.getProperty ("kitMulticam", false));
+    kitView.setCamera ((int) proc.apvts.state.getProperty ("kitCam", 0), (bool) proc.apvts.state.getProperty ("kitShake", true));
     kitView.setOverlays ((bool) proc.apvts.state.getProperty ("kitNames", true), (bool) proc.apvts.state.getProperty ("kitHits", true));
     kitView.set3dShown ((bool) proc.apvts.state.getProperty ("kit3d", true));
     kitView.on3dShown = [this] (bool on) { proc.apvts.state.setProperty ("kit3d", on, nullptr); };
     kitView.onPlay = [this] { grooves.togglePlay(); };
+    grooves.onBigRoll = [this] (bool) { resized(); repaint(); };
     kitView.onViewChanged = [this]
     {
         proc.apvts.state.setProperty ("kitMulticam", kitView.isMulticam(), nullptr);
+        proc.apvts.state.setProperty ("kitCam", kitView.cameraMode(), nullptr);
+        proc.apvts.state.setProperty ("kitShake", kitView.cameraShakes(), nullptr);
         proc.apvts.state.setProperty ("kitNames", kitView.namesShown(), nullptr);
         proc.apvts.state.setProperty ("kitHits", kitView.hitsShown(), nullptr);
     };
@@ -672,6 +676,7 @@ void PercForgeEditor::timerCallback()
 
 void PercForgeEditor::setPage (int newPage)
 {
+    if (newPage != pageGrooves) grooves.setBigRoll (false);
     page = newPage;
     proc.editorPage = page;
     for (int i = 0; i < kNumPages; ++i)
@@ -846,6 +851,11 @@ void PercForgeEditor::resized()
         mixer.setBounds (inner);
         drumView.setBounds (inner);
         grooves.setBounds (inner);
+    }
+    if (grooves.bigRoll)   // the notes picture over the whole window, under the header
+    {
+        grooves.setBounds (getLocalBounds().reduced (12).withTrimmedTop (48));
+        grooves.toFront (false);
     }
 
     // ---- right, Pad sound page: toolbar ----
