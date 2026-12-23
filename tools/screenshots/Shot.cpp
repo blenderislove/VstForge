@@ -2,6 +2,7 @@
 //   size:WxH        editor size          click:TEXT   clicks the first visible button with this text
 //   wait:MS         runs timers + audio  shot:FILE    saves a .jpg / .png of the editor
 //   state:FILE      loads a saved state  input:FILE   loops a .wav into the plugin's input
+//   choose:ITEM     picks ITEM in the first visible drop-down list that has it
 // Audio runs on a thread (silence or the input file in, MIDI from the plugin's own players) so grooves and
 // animations move.
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -20,6 +21,17 @@ static juce::Button* findButton (juce::Component& c, const juce::String& text)
                 return b;
     for (auto* child : c.getChildren())
         if (auto* b = findButton (*child, text)) return b;
+    return nullptr;
+}
+
+static juce::ComboBox* findCombo (juce::Component& c, const juce::String& item, int& id)
+{
+    if (auto* b = dynamic_cast<juce::ComboBox*> (&c))
+        if ([b] { for (const juce::Component* c = b; c != nullptr; c = c->getParentComponent()) if (! c->isVisible()) return false; return true; }())
+            for (int i = 0; i < b->getNumItems(); ++i)
+                if (b->getItemText (i).trim().equalsIgnoreCase (item.trim())) { id = b->getItemId (i); return b; }
+    for (auto* child : c.getChildren())
+        if (auto* b = findCombo (*child, item, id)) return b;
     return nullptr;
 }
 
@@ -102,6 +114,13 @@ int main (int argc, char** argv)
         {
             if (auto* b = findButton (*ed, val)) { b->triggerClick(); return 150; }
             std::fprintf (stderr, "no button \"%s\"\n", val.toRawUTF8());
+            status = 1;
+        }
+        else if (key == "choose")
+        {
+            int id = 0;
+            if (auto* b = findCombo (*ed, val, id)) { b->setSelectedId (id, juce::sendNotificationSync); return 150; }
+            std::fprintf (stderr, "no drop-down with \"%s\"\n", val.toRawUTF8());
             status = 1;
         }
         else if (key == "input") {}

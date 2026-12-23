@@ -173,6 +173,7 @@ private:
     void timerCallback() override;
     void heard (const guitar::Heard& h, double now);
     void render();
+    bool coveredBySibling() const;
     juce::Rectangle<int> viewArea() const;   // the 3D view; the pressed-strings strip is under it
     static double now() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
     PedalForgeProcessor& proc;

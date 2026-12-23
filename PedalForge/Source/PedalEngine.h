@@ -715,7 +715,7 @@ public:
         decCount = 0;
         ring[pos] = y; pos = (pos + 1) & (kRing - 1);
         if (fresh < kRing) ++fresh;
-        if (++hopCount < kHop) return false;
+        if (++hopCount < hop) return false;
         hopCount = 0;
         analyze();
         return true;
@@ -731,7 +731,14 @@ public:
     int analyses = 0;
 
 private:
-    static constexpr int kRing = 1024, kMaxW = 480, kMinW = 200, kHop = 64, kFull = 8192;
+    static constexpr int kRing = 1024, kMaxW = 480, kMinW = 200, kFull = 8192;
+    int hop = 64;   // decimated samples between analyses (64 = 8 ms)
+public:
+    void setHop (int h) { hop = std::clamp (h, 8, 64); }   // the synth listens more often: new notes sooner
+    // the first reading of a new note from fewer periods (2.3 instead of 3): low notes sooner, a little less sure
+    void setFastStart (bool on) { quickDiv = on ? 2.3f : 3.0f; }
+private:
+    float quickDiv = 3.0f;
 
     // YIN over the newest W samples, periods up to tauMax; returns tau (fractional) or -1, and the aperiodicity
     float yin (int W, float& aperiodicity, int tauMax, bool needDip = false)
@@ -844,7 +851,7 @@ private:
     // Early look at a fresh note: a clear dip within the short range only, never at its edge
     bool quickPath()
     {
-        const int tauCap = std::min (maxTau, fresh / 3);
+        const int tauCap = std::min (maxTau, (int) ((float) fresh / quickDiv));
         const int W = std::min (kMaxW, fresh - tauCap);
         if (tauCap < 2 * minTau || W < 48) return false;
         float ap = 1.0f;
@@ -3045,12 +3052,16 @@ public:
     {
         sr = s;
         tracker.prepare (s);
+        tracker.setHop (24);   // a reading every 3 ms
+        tracker.setFastStart (true);
         attack.prepare (s);
+        gateK = timeCoef (1.5f, s);
+        maxWait = (int) (0.06 * s);
         dec = std::max (1, (int) std::lround (sr / 12000.0));
         dsr = sr / dec;
         aa1.set (2500.0f, 0.54f, sr); aa2.set (2500.0f, 1.31f, sr);
-        for (int k = 0; k < kBands; ++k) bands[(size_t) k].set (noteHz (kLow + k), 17.0f, dsr);
-        envK = timeCoef (8.0f, dsr);
+        for (int k = 0; k < kBands; ++k) bands[(size_t) k].set (noteHz (kLow + k), kBandQ, dsr);
+        envK = timeCoef (4.0f, dsr);
         reset();
     }
     void reset() override
@@ -3060,7 +3071,7 @@ public:
         for (auto& b : bands) b.reset();
         env.fill (0.0f); target.fill (0.0f); amp.fill (0.0f);
         for (auto& o : oscs) o = {};
-        mono = {}; monoHz = 0.0f; monoTarget = 0.0f; inEnv = 0.0f; fenv = 0.0f; decCount = 0; pickCount = 0; filterCount = 0;
+        mono = {}; monoHz = 0.0f; monoTarget = 0.0f; inEnv = 0.0f; gate = 1.0f; waiting = 0; fenv = 0.0f; decCount = 0; pickCount = 0; filterCount = 0;
         filter.reset(); lowest = -1;
     }
     void process (float* L, float* R, int n, const Context& c) override
@@ -3077,29 +3088,36 @@ public:
         for (int i = 0; i < n; ++i)
         {
             const float x = 0.5f * (L[i] + R[i]);
-            if (attack.push (x)) fenv = 1.0f;   // every pick opens the filter
+            const bool picked = attack.push (x);
+            if (picked) fenv = 1.0f;   // every pick opens the filter
             fenv -= fenv * fenvK;
             float y = 0.0f;
             if (! poly)
             {
+                // A new pick: judge the pitch from the new note only (the old one would hold the reading back for
+                // a whole window) and stay quiet until it is found, rather than playing the old note meanwhile.
+                if (picked) { tracker.restart(); waiting = maxWait; }
                 if (tracker.push (x) && tracker.voiced && tracker.period > 2.0f)
                 {
                     const float hz = (float) sr / tracker.period;
-                    if (monoHz <= 0.0f) monoHz = hz;
+                    if (monoHz <= 0.0f || waiting > 0) monoHz = hz;   // a picked note starts on its pitch; glide is for legato
                     monoTarget = hz;
+                    waiting = 0;
                 }
+                if (waiting > 0) --waiting;
+                gate += ((waiting > 0 ? 0.0f : 1.0f) - gate) * gateK;
                 if (monoHz > 0.0f) monoHz *= std::pow (monoTarget / monoHz, glideK);   // glide in pitch, not in Hz
                 const float a = std::abs (x) * 1.4f;
                 inEnv += (a - inEnv) * (a > inEnv ? atkK : relK);
                 if (monoHz > 0.0f)
                 {
                     const float f = monoHz * oct;
-                    y = (mono.tick (wave, f, sr) + subLvl * mono.subTick (f, sr)) * inEnv;
+                    y = (mono.tick (wave, f, sr) + subLvl * mono.subTick (f, sr)) * inEnv * gate;
                 }
             }
             else
             {
-                // the note bank runs at ~12 kHz; notes are picked every 32 of its samples (~2.7 ms)
+                // the note bank runs at ~12 kHz; notes are picked every 16 of its samples (~1.3 ms)
                 float lp, bp, hp;
                 aa1.process (x, lp, bp, hp); float z = lp;
                 aa2.process (z, lp, bp, hp); z = lp;
@@ -3109,10 +3127,10 @@ public:
                     for (int k = 0; k < kBands; ++k)
                     {
                         bands[(size_t) k].process (z, lp, bp, hp);
-                        const float a = std::abs (bp) * (1.0f / 17.0f) * 3.2f;   // band-pass peak gain is Q: back to the note's level
+                        const float a = std::abs (bp) * (1.0f / kBandQ) * 3.2f;   // band-pass peak gain is Q: back to the note's level
                         env[(size_t) k] += (a - env[(size_t) k]) * envK;
                     }
-                    if (++pickCount >= 32) { pickCount = 0; pickNotes(); }
+                    if (++pickCount >= 16) { pickCount = 0; pickNotes(); }
                 }
                 for (int k = 0; k < kBands; ++k)
                 {
@@ -3141,6 +3159,7 @@ public:
     }
 private:
     static constexpr int kLow = 40, kBands = 49;   // E2 .. E6
+    static constexpr float kBandQ = 13.0f;   // narrow enough to part neighbouring semitones, wide enough to speak fast
     static float noteHz (int midi) { return 440.0f * std::exp2 ((float) (midi - 69) / 12.0f); }
     void pickNotes()
     {
@@ -3171,7 +3190,8 @@ private:
     std::array<float, kBands> env {}, target {}, amp {};
     std::array<Osc, kBands> oscs;
     Osc mono;
-    float monoHz = 0.0f, monoTarget = 0.0f, inEnv = 0.0f, fenv = 0.0f, envK = 0.01f;
+    float monoHz = 0.0f, monoTarget = 0.0f, inEnv = 0.0f, fenv = 0.0f, envK = 0.01f, gate = 1.0f, gateK = 0.01f;
+    int waiting = 0, maxWait = 2880;   // samples left to wait for a picked note's pitch
 };
 
 inline std::unique_ptr<Module> makeModule (int type)

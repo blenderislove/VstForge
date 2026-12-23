@@ -50,6 +50,21 @@ static double rms (const std::vector<float>& x, double a, double b)
     return std::sqrt (e / std::max<size_t> (1, n));
 }
 
+// ms from t0 to the end of the first output period on the new pitch at half its later level (-1 = never)
+static double noteArrives (const std::vector<float>& y, double t0, double hz)
+{
+    const double lvl = rms (y, t0 + 0.3, t0 + 0.5);
+    size_t last = 0;
+    for (size_t i = (size_t) (t0 * SR); i < (size_t) ((t0 + 0.3) * SR); ++i)
+        if (y[i - 1] < 0 && y[i] >= 0)
+        {
+            if (last && std::abs ((double) (i - last) / SR * hz - 1) < 0.03 && rms (y, (double) last / SR, (double) i / SR) > 0.5 * lvl)
+                return ((double) i / SR - t0) * 1000;
+            last = i;
+        }
+    return -1;
+}
+
 // runs one pedal over a mono signal; `on(t)` can switch it during the run
 template <typename Set>
 static std::vector<float> run (int type, const std::vector<float>& in, Set set, std::function<bool (double)> on = {})
@@ -143,6 +158,16 @@ int main()
         const auto saw = run (mSynth, x, [] (float*) {});
         const double lvl = 20 * std::log10 (rms (saw, 0.1, 1.0) / rms (x, 0.1, 1.0));
         check (lvl > -6.0 && lvl < 6.0, "synth: about as loud as the guitar", db (lvl));
+    }
+    // ---- Guitar Synth: how soon a newly picked note sounds (it used to take 50-85 ms)
+    for (auto [m, limit] : { std::pair { 40, 65.0 }, { 55, 35.0 }, { 69, 25.0 } })
+    {
+        std::vector<float> x ((size_t) (1.6 * SR));
+        pluck (x, 0.05, midiHz (m - 5)); pluck (x, 0.8, midiHz (m));
+        const auto y = run (mSynth, x, [] (float* p) { p[pGsWave] = 2; p[pGsSub] = 0; p[pGsSweep] = 0; p[pGsFilter] = 5000; p[pGsDry] = 0; });
+        const double ms = noteArrives (y, 0.8, midiHz (m));
+        char d[48]; std::snprintf (d, sizeof d, "%.1f ms (limit %.0f)", ms, limit);
+        check (ms > 0 && ms < limit, ("synth: a new pick plays its note soon, MIDI " + std::to_string (m)).c_str(), d);
     }
     // ---- Guitar Synth: chords
     {

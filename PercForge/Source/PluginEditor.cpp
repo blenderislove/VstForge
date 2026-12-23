@@ -170,6 +170,8 @@ PercForgeEditor::PercForgeEditor (PercForgeProcessor& p)
     kitView.onDrummerShown = [this] (bool on) { proc.apvts.state.setProperty ("showDrummer", on, nullptr); };
     kitView.setMulticam ((bool) proc.apvts.state.getProperty ("kitMulticam", false));
     kitView.setOverlays ((bool) proc.apvts.state.getProperty ("kitNames", true), (bool) proc.apvts.state.getProperty ("kitHits", true));
+    kitView.set3dShown ((bool) proc.apvts.state.getProperty ("kit3d", true));
+    kitView.on3dShown = [this] (bool on) { proc.apvts.state.setProperty ("kit3d", on, nullptr); };
     kitView.onPlay = [this] { grooves.togglePlay(); };
     kitView.onViewChanged = [this]
     {

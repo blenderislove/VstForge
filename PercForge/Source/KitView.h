@@ -55,11 +55,13 @@ public:
     std::function<void (bool shown)> onDrummerShown;
     std::function<void()> onViewChanged;   // Multicam was switched
     std::function<void()> onPlay;          // the Play button: start or stop the groove
+    std::function<void (bool shown)> on3dShown;   // the 3D button: the kit drawn in 3D, or flat pads (nothing rendered)
     void setPlaying (bool on) { playButton.setButtonText (on ? "Stop" : "Play groove"); }
 
     // konnakol: the drummer says each syllable as it is played (a word over his head); id tells strokes apart
     void say (const char* word, double id)
     {
+        if (! show3d) return;
         if (word == nullptr || fcmp::same (id, sayId)) return;
         sayId = id;
         saying = word;
@@ -135,13 +137,42 @@ public:
         });
         namesButton.setToggleState (true, juce::dontSendNotification);
         hitsButton.setToggleState (true, juce::dontSendNotification);
+        toggle (view3dButton, "Draw the kit in 3D with the drummer (off: flat pads, nothing is drawn or animated, saves the computer's work)", [this]
+        {
+            set3dShown (view3dButton.getToggleState());
+            if (on3dShown) on3dShown (show3d);
+        });
+        view3dButton.setToggleState (true, juce::dontSendNotification);
         views.resize (1);
+    }
+
+    bool is3dShown() const { return show3d; }
+    // 3D off: the rendered images are let go, the animation timer stops and hits only flash the flat pads
+    void set3dShown (bool on)
+    {
+        view3dButton.setToggleState (on, juce::dontSendNotification);
+        if (on == show3d) return;
+        show3d = on;
+        for (auto* b : { &drummerButton, &multicamButton, &namesButton, &hitsButton }) b->setVisible (on);
+        stopTimer();
+        for (auto& v : views)
+        {
+            v.cache = {}; v.layer = {}; v.layerAll = true;
+            v.depth.clear(); v.depth.shrink_to_fit();
+            v.boxes.clear(); v.dirty = {}; v.dirtyBoxes.clear();
+        }
+        scene = {};
+        hover = -1;
+        if (on && showDrummer) { drummer.update (now()); startTimerHz (60); }
+        resized();
+        repaint();
     }
     ~DrumKitView() override { stopTimer(); }
 
     // a pad sounded (from the editor's timer): the drummer plays it
     void strike (int pad, float velocity)
     {
+        if (! show3d) return;   // flat pads: the flash is all
         bool hit = false;
         for (const auto& p : pieces)
             if (p.zones && (p.spec.pad == pad || p.spec.pad2 == pad || p.spec.pad3 == pad) && motion.moves (p.obj))
@@ -157,7 +188,7 @@ public:
     // the kicks coming up (seconds from now, sorted), from the Grooves preview
     void expectKicks (const std::vector<double>& fromNow)
     {
-        if (fromNow.empty() && ! expecting) return;
+        if (! show3d || (fromNow.empty() && ! expecting)) return;
         expecting = ! fromNow.empty();
         drummer.expectKicks (now(), fromNow.data(), (int) fromNow.size());
         if (expecting && showDrummer && ! isTimerRunning()) startTimerHz (60);
@@ -168,7 +199,7 @@ public:
         if (on == showDrummer) return;
         showDrummer = on;
         for (auto& v : views) v.layerAll = true;
-        if (on) { drummer.update (now()); startTimerHz (60); }
+        if (on && show3d) { drummer.update (now()); startTimerHz (60); }
         repaint();
     }
     bool namesShown() const { return showNames; }
@@ -220,6 +251,7 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        if (! show3d) { drawFlat (g); return; }
         const float px = g.getInternalContext().getPhysicalPixelScaleFactor();
         for (auto& v : views)
         {
@@ -265,13 +297,15 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
-        buttonArea = buttons.empty() ? juce::Rectangle<int>() : r.removeFromBottom (kButtonH);
+        buttonArea = buttons.empty() || ! show3d ? juce::Rectangle<int>() : r.removeFromBottom (kButtonH);
         kitArea = r;
+        layoutFlat();
         drummerButton.setBounds (kitArea.getRight() - 86, kitArea.getY() + 4, 82, 22);
         multicamButton.setBounds (drummerButton.getBounds().translated (0, 26));
         namesButton.setBounds (multicamButton.getBounds().translated (0, 26));
         hitsButton.setBounds (namesButton.getBounds().translated (0, 26));
         playButton.setBounds (kitArea.getX() + 4, kitArea.getY() + 4, 96, 26);
+        view3dButton.setBounds (kitArea.getX() + 104, kitArea.getY() + 4, 40, 26);
         // the starting view framed in the kit area; turning and zooming keep this scale and centre
         perc3d::Camera c = defaultCamera();
         c.fit (mesh(), (float) kitArea.getWidth(), (float) kitArea.getHeight());
@@ -317,7 +351,7 @@ public:
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (! dragOrbit) return;
+        if (! dragOrbit || ! show3d) return;
         if (! moved && e.position.getDistanceFrom (downPos) < 4.0f) return;
         moved = true;
         if (multicam) return;
@@ -340,7 +374,7 @@ public:
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (multicam || pickAt (e.position, false).pad >= 0) return;
+        if (multicam || ! show3d || pickAt (e.position, false).pad >= 0) return;
         yaw = kYaw; pitch = kPitch; zoom = 1.0f;
         updateCamera();
         views[0].cache = {};
@@ -348,7 +382,7 @@ public:
     }
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
-        if (multicam) return;
+        if (multicam || ! show3d) return;
         zoom = juce::jlimit (0.6f, 2.5f, zoom * std::exp (w.deltaY * 0.6f));
         updateCamera();
         views[0].cache = {};
@@ -423,6 +457,10 @@ private:
     unsigned hitCount = 0;
     juce::TextButton drummerButton { "Drummer" };
     bool showDrummer = true, expecting = false;
+    juce::TextButton view3dButton { "3D" };
+    bool show3d = true;
+    struct FlatCell { int pad; juce::Rectangle<float> r; };
+    std::vector<FlatCell> flatCells;
     juce::String saying;
     double sayStart = -10.0, sayId = -1.0;
     juce::Rectangle<float> sayArea;
@@ -431,6 +469,7 @@ private:
 
     void timerCallback() override
     {
+        if (! isShowing()) { stopTimer(); return; }   // minimised / page hidden: the next hit starts it again
         const double t = now();
         const bool dr = showDrummer && drummer.update (t);
         const bool wasMoving = motion.moving();
@@ -779,6 +818,50 @@ private:
         return prev;
     }
 
+    // flat pads (3D off): every pad in a grid under the top buttons
+    void layoutFlat()
+    {
+        flatCells.clear();
+        auto r = kitArea.toFloat().withTrimmedTop (34.0f).reduced (6.0f, 4.0f);
+        const int cols = r.getWidth() > 520.0f ? 8 : 4, rows = (perc::kNumPads + cols - 1) / cols;
+        const float cw = r.getWidth() / (float) cols, ch = r.getHeight() / (float) rows;
+        for (int pad = 0; pad < perc::kNumPads; ++pad)
+            flatCells.push_back ({ pad, { r.getX() + cw * (float) (pad % cols), r.getY() + ch * (float) (pad / cols), cw, ch } });
+        for (auto& c : flatCells) c.r = c.r.reduced (3.0f);
+    }
+    void drawFlat (juce::Graphics& g) const
+    {
+        g.setColour (juce::Colour (0xff141216).withAlpha (0.6f));
+        g.fillRoundedRectangle (kitArea.toFloat(), 6.0f);
+        const float fs = juce::jlimit (10.0f, 13.0f, flatCells.empty() ? 12.0f : flatCells[0].r.getHeight() / 4.0f);
+        for (const auto& c : flatCells)
+        {
+            const auto& i = info[(size_t) c.pad];
+            g.setColour (juce::Colour (0xff1d1a1f).withAlpha (0.9f));
+            g.fillRoundedRectangle (c.r, 5.0f);
+            if (const float f = flashLevel[(size_t) c.pad]; f > 0.0f)
+            {
+                g.setColour (accent.withAlpha (0.75f * f));
+                g.fillRoundedRectangle (c.r, 5.0f);
+            }
+            const bool sel = c.pad == selected, learn = c.pad == learning, hov = c.pad == hover;
+            g.setColour (learn ? blood : sel ? teal : juce::Colours::white.withAlpha (hov ? 0.6f : 0.18f));
+            g.drawRoundedRectangle (c.r, 5.0f, sel || learn ? 2.0f : 1.0f);
+            auto t = c.r.reduced (4.0f, 2.0f);
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.setFont (juce::Font (juce::FontOptions (fs, juce::Font::bold)));
+            g.drawFittedText (i.name, t.removeFromTop (t.getHeight() * 0.62f).toNearestInt(), juce::Justification::centredBottom, 2, 0.6f);
+            g.setColour (juce::Colours::white.withAlpha (0.5f));
+            g.setFont (juce::Font (juce::FontOptions (fs - 1.5f)));
+            g.drawFittedText (i.note, t.toNearestInt(), juce::Justification::centredTop, 1, 0.7f);
+            if (i.samples)
+            {
+                g.setColour (teal);
+                g.fillEllipse (c.r.getRight() - 8.0f, c.r.getY() + 4.0f, 4.0f, 4.0f);
+            }
+        }
+    }
+
     void layoutButtons()
     {
         if (buttons.empty()) return;
@@ -810,6 +893,14 @@ private:
 
     Hit pickAt (juce::Point<float> screen, bool alt) const
     {
+        if (! show3d)
+        {
+            // flat pads: higher up the pad = harder
+            for (const auto& c : flatCells)
+                if (c.r.contains (screen))
+                    return { c.pad, juce::jlimit (0.3f, 1.0f, 1.0f - 0.7f * (screen.y - c.r.getY()) / juce::jmax (1.0f, c.r.getHeight())) };
+            return {};
+        }
         for (const auto& b : buttons)
             if (b.r.contains (screen)) return { b.pad, 0.85f };
         if (! kitArea.contains (screen.toInt()) || mesh().empty())

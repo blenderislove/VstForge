@@ -1178,6 +1178,18 @@ void PlayerView::visibilityChanged()
     else stopTimer();
 }
 
+// a visible sibling above this one that hides all of it (the tuner screen)
+bool PlayerView::coveredBySibling() const
+{
+    auto* parent = getParentComponent();
+    if (parent == nullptr) return false;
+    const int me = parent->getIndexOfChildComponent (this);
+    for (int i = me + 1; i < parent->getNumChildComponents(); ++i)
+        if (auto* c = parent->getChildComponent (i); c->isVisible() && c->getBounds().contains (getBounds()))
+            return true;
+    return false;
+}
+
 juce::Rectangle<int> PlayerView::viewArea() const
 {
     return getLocalBounds().withTrimmedBottom (juce::jmin (130, getHeight() / 4));
@@ -1312,6 +1324,12 @@ void PlayerView::timerCallback()
     }
     for (const auto& h : got) heard (h, h.t);
     player.setCloseUp (handCam);
+    // nothing to see (the window minimised, or the tuner screen over it): keep listening, draw nothing
+    if (! isShowing() || coveredBySibling())
+    {
+        dirty = true;   // a fresh frame when it is seen again
+        return;
+    }
     if (player.update (t) || dirty)
     {
         dirty = false;
