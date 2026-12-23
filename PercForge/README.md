@@ -254,8 +254,10 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
   **Same groove:** how long one roll of that dice lasts: for 2 / 4 / 8 bars or the whole groove the bars repeat (a groove
   that stays a groove), "New every bar" = every bar different. **Variation bar:** every 2nd / 4th / 8th bar adds a little
   extra on top, with its own dice (the end of a phrase). **Swing:** the off sixteenths (100 % = triplet feel).
-- **New variation (dice):** same settings, new variation and fills. **Surprise me:** a new style from the same family,
-  length, fills and variation.
+- **New variation (dice):** same settings, new variation and fills. **Surprise me:** something really different: a style from
+  anywhere (a third of the time from the same family), a song part (verse, chorus, bridge, breakdown, intro), a new
+  drummer character (ghosts, cymbals, loudness, push, looseness, hats), length, fills, tempo, and now and then stops or
+  a polyrhythm.
 It plays at the song's tempo. **Drag to track** puts exactly what you hear on a track (General MIDI notes, so it also
 works with other drum plugins); **Save MIDI...** writes it to a file.
 

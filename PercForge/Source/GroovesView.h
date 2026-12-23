@@ -634,7 +634,7 @@ private:
                               "Same groove)");
         swing.setTooltip ("Swings the off sixteenths (100 % = triplet feel). Triplet styles are already swung");
         newButton.setTooltip ("Roll the dice: the same settings, new variation and fills");
-        surpriseButton.setTooltip ("Roll everything: a style from the same family, length, fills, variation");
+        surpriseButton.setTooltip ("Something really different: any style, a song part, a new drummer character, fills, tempo, sometimes stops or a polyrhythm");
         for (auto* b : { &newButton, &surpriseButton }) b->getProperties().set ("noLed", true);
 
         // the last settings (a user setting, like the MIDI folder)
@@ -961,33 +961,54 @@ private:
         gen.varyEvery = kVary[juce::jlimit (0, 3, varyBox.getSelectedId() - 1)];
     }
 
-    // a random style from the same family (metal stays metal), fills and variation; keepLength for "every loop"
+    // "Surprise me": really something else. A style from anywhere (a third of the time from the same family), a song
+    // part, the drummer's character (ghosts, cymbals, loud, push, loose, hats), fills, now and then stops or a
+    // polyrhythm. keepLength for "every loop" (the length and dice stay, so the loop keeps its shape).
     static beatgen::Settings surprised (beatgen::Settings s, bool keepLength)
     {
+        using namespace beatgen;
         auto& r = juce::Random::getSystemRandom();
-        const auto& st = beatgen::styles();
-        juce::Array<int> family;
-        const auto fam = beatgen::familyOf (st[(size_t) beatgen::baseStyleOf (s.style)]);   // your own style: its base's family
+        auto chance = [&r] (float p) { return r.nextFloat() < p; };
+        auto between = [&r] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
+        const auto& st = styles();
+        const auto fam = familyOf (st[(size_t) baseStyleOf (s.style)]);
+        const bool sameFamily = chance (0.33f);
+        juce::Array<int> pick;
         for (int i = 0; i < (int) st.size(); ++i)
-            if (beatgen::familyOf (st[(size_t) i]) == fam && (i != s.style || ! keepLength)) family.add (i);
-        if (! family.isEmpty()) s.style = family[r.nextInt (family.size())];
+            if (i != s.style && ! st[(size_t) i].konnakol && (! sameFamily || familyOf (st[(size_t) i]) == fam)) pick.add (i);
+        if (! pick.isEmpty()) s.style = pick[r.nextInt (pick.size())];
+        else if (! st.empty()) s.style = r.nextInt ((int) st.size());
+
+        // the part: mostly a groove, verse or chorus, sometimes an intro, bridge (half-time) or breakdown
+        const int parts[] { kGroove, kGroove, kVerse, kChorus, kChorus, kIntro, kBridge, kBreakdown };
+        s.part = parts[r.nextInt (8)];
         if (! keepLength)
         {
             const int barsPick[] { 2, 4, 4, 8, 8, 16 };
             s.bars = barsPick[r.nextInt (6)];
-            const int fillPick[] { 0, 2, 4, 4, 8 };
-            s.fillEvery = juce::jmin (s.bars, fillPick[r.nextInt (5)]);
-            s.fillLength = r.nextInt (5);
-        }
-        s.variation = 0.1f + 0.7f * r.nextFloat();
-        s.swing = beatgen::styleOf (s.style).swing;
-        if (! keepLength)
-        {
-            const int dicePick[] { 2, 4, 4, 8, 0 };
-            s.diceEvery = dicePick[r.nextInt (5)];
+            const int dicePick[] { 1, 2, 4, 4, 8, 0 };
+            s.diceEvery = dicePick[r.nextInt (6)];
             const int varyPick[] { 0, 2, 4, 4 };
             s.varyEvery = varyPick[r.nextInt (4)];
         }
+        const int fillPick[] { 0, 2, 4, 4, 8 };
+        s.fillEvery = juce::jmin (s.bars, fillPick[r.nextInt (5)]);
+        s.fillLength = r.nextInt (5);
+        s.fillFeel = r.nextInt (3);
+        s.variation = between (0.1f, 0.9f);
+        s.swing = chance (0.75f) ? -1.0f : between (0.0f, 0.6f);   // mostly the style's own swing
+        // the drummer: each trait either as the style has it or pushed somewhere new
+        s.ghosts = chance (0.4f) ? -1.0f : between (0.0f, 1.0f);
+        s.cymbals = chance (0.4f) ? -1.0f : between (0.0f, 1.0f);
+        s.loud = chance (0.3f) ? 0.0f : between (-0.8f, 0.9f);
+        s.push = chance (0.4f) ? 0.0f : between (-0.8f, 0.8f);
+        s.loose = chance (0.4f) ? 0.0f : between (-0.8f, 0.8f);
+        s.hats = chance (0.4f) ? 0.0f : between (-0.9f, 0.9f);
+        s.crescendo = chance (0.7f) ? 0.0f : between (-0.7f, 0.9f);
+        s.stops = chance (0.75f) ? 0 : 1 + r.nextInt (5);
+        s.poly = chance (0.75f) ? 0 : 1 + r.nextInt (juce::jmax (1, (int) polyrhythms().size() - 1));
+        s.polyVoice = r.nextInt (juce::jmax (1, kNumPolyVoices));
+        s.edits.clear();   // grid changes belong to the groove they were made on
         s.seed = (uint32_t) r.nextInt (1000000) + 1;
         return s;
     }
