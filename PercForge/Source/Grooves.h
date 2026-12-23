@@ -40,6 +40,7 @@ public:
     void setRate (double r)          { rate.store (std::isfinite (r) ? std::clamp (r, 0.25, 4.0) : 1.0); }
     // audio thread: where it is (seconds of the groove) and what it plays
     double timeNow() const           { return t; }
+    double speed() const             { return rate.load(); }
     const GrooveSeq* audioSeq() const { return cur; }
 
     // audio thread: the groove's notes that fall in the next n samples

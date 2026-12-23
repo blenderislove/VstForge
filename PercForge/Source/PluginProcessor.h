@@ -236,6 +236,17 @@ public:
             laneSilent[(size_t) n].store (laneMute.count (n) > 0 || (! laneSolo.empty() && laneSolo.count (n) == 0));
     }
     bool laneHeard (int note) const { return ! laneSilent[(size_t) (note & 127)].load(); }
+    // Practice (Grooves page): every note you play, with where the groove preview was then (audio thread writes,
+    // the Grooves page reads and compares with the groove's notes)
+    struct PracticeHit { const perc::GrooveSeq* seq; double t; int note; float vel; };
+    std::atomic<bool> practiceOn { false };
+    int readPractice (std::vector<PracticeHit>& out)
+    {
+        const int w = practiceWrite.load (std::memory_order_acquire);
+        if (w - practiceRead > kPracticeRing) practiceRead = w - kPracticeRing;   // fell behind: the newest
+        for (; practiceRead < w; ++practiceRead) out.push_back (practiceRing[(size_t) (practiceRead % kPracticeRing)]);
+        return (int) out.size();
+    }
     std::atomic<double> hostBpm { 0.0 };   // the song's tempo (0 = the host has none), for the beat generator
     // the processor keeps every sequence handed to the player until the audio thread has let go of it
     void playGroove (std::shared_ptr<perc::GrooveSeq> seq, double fromSeconds = 0.0)
@@ -281,6 +292,11 @@ public:
     }};
 
 private:
+    static constexpr int kPracticeRing = 512;
+    std::array<PracticeHit, kPracticeRing> practiceRing {};
+    std::atomic<int> practiceWrite { 0 };
+    int practiceRead = 0;
+
     struct LoadedSample
     {
         juce::File file;

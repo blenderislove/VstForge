@@ -1,4 +1,6 @@
 #pragma once
+#include <deque>
+#include <map>
 // The Grooves page: HUMANIZE (live timing / velocity variation of all drum MIDI) on top; then either the beat generator
 // (BeatGen.h: style, bars, fills, variation... written to a .mid for dragging) or a folder of your MIDI files: every .mid in it (and its subfolders) is listed. Click one to hear it on
 // the kit, see its notes per drum, and drag it into the DAW ("Drag to track" handle or the picture) or save it as a .mid. The folder is a user setting, not part of the project.
@@ -107,6 +109,8 @@ private:
 class GroovesView : public juce::Component, private juce::ListBoxModel
 {
 public:
+    struct GenState { beatgen::Settings set; bool own = false; double bpm = 120.0; std::string key; };
+    struct Mark { double t; int lane; float ms; bool matched; double wall; };
     explicit GroovesView (PercForgeProcessor& p) : proc (p), trigStrip (p)
     {
         addAndMakeVisible (trigStrip);
@@ -142,6 +146,39 @@ public:
                                 "Off: closing stops it");
         keepPlaying.onClick = [this] { settings->setValue ("keepPlaying", keepPlaying.getToggleState()); settings->saveIfNeeded(); };
         addAndMakeVisible (keepPlaying);
+        practiceButton.setColour (juce::ToggleButton::textColourId, Colours::text);
+        practiceButton.setTooltip ("Play along on your e-drums: every note you play is marked on the groove's lanes "
+                                   "(green = on time, yellow = a bit off, red = off) and each lane shows how early or late you are. "
+                                   "Tip: mute (M) the lanes you play to hear only the rest");
+        practiceButton.onClick = [this]
+        {
+            proc.practiceOn.store (practiceButton.getToggleState());
+            std::vector<PercForgeProcessor::PracticeHit> drop;
+            proc.readPractice (drop);   // start fresh
+            marks.clear();
+            laneMs.clear();
+            practiceSeqs.clear();
+            zeroButton.setVisible (practiceButton.getToggleState());
+            repaint (rollRect);
+        };
+        practiceButton.setToggleState (proc.practiceOn.load(), juce::dontSendNotification);
+        addAndMakeVisible (practiceButton);
+        practiceZeroMs = settings->getDoubleValue ("practiceZero", 0.0);
+        zeroButton.getProperties().set ("noLed", true);
+        zeroButton.setTooltip ("Your audio interface makes everything you play look a little late: press while playing well to count "
+                               "your average as on time");
+        zeroButton.onClick = [this]
+        {
+            double sum = 0.0;
+            int n = 0;
+            for (const auto& [lane, v] : laneMs) for (float x : v) { sum += x; ++n; }
+            practiceZeroMs = n > 0 ? sum / n : 0.0;
+            settings->setValue ("practiceZero", practiceZeroMs);
+            settings->saveIfNeeded();
+            repaint (rollRect);
+        };
+        addChildComponent (zeroButton);
+        zeroButton.setVisible (proc.practiceOn.load());
 
         // Humanize: works on everything that plays the kit (your MIDI items, live playing, this page's preview)
         humButton.setClickingTogglesState (true);
@@ -234,6 +271,7 @@ public:
     void tick()
     {
         trigStrip.tick();
+        if (proc.practiceOn.load()) readPractice();
         const bool playing = proc.groovePlayer.nowPlaying() != nullptr;
         playButton.setButtonText (playing ? "Stop" : "Play");
         if (playing || wasPlaying)
@@ -330,6 +368,9 @@ public:
         saveButton.setBounds (bar.removeFromLeft (100).reduced (0, 2));
         bar.removeFromLeft (10);
         keepPlaying.setBounds (bar.removeFromLeft (190));
+        bar.removeFromLeft (6);
+        practiceButton.setBounds (bar.removeFromLeft (90));
+        zeroButton.setBounds (bar.removeFromLeft (70).reduced (0, 2));
         filter.setBounds (bar.removeFromRight (260).reduced (0, 2));
         r.removeFromTop (6);
         // the generator's settings need a fixed strip; the notes picture gets the rest
@@ -694,6 +735,18 @@ private:
         swing.onValueChange = [this] { if (! swing.isMouseButtonDown()) { readGenSettings(); regenerate (true); } };
         newButton.onClick = [this] { gen.seed = (uint32_t) juce::Random::getSystemRandom().nextInt (1000000) + 1; regenerate (true); };
         surpriseButton.onClick = [this] { surprise(); };
+        for (auto* b : { &undoButton, &redoButton, &favButton })
+        {
+            b->getProperties().set ("noLed", true);
+            addChildComponent (b);
+        }
+        undoButton.setTooltip ("Back to the groove before (every Surprise me, dice and change is remembered)");
+        redoButton.setTooltip ("Forward again");
+        undoButton.onClick = [this] { stepHistory (-1); };
+        redoButton.onClick = [this] { stepHistory (1); };
+        favButton.setTooltip ("Keep the groove you hear as a favourite, or bring one back");
+        favButton.onClick = [this] { favouritesMenu(); };
+        updateUndo();
 
         for (juce::Component* c : genControls()) addChildComponent (c);
         setupCharacter();
@@ -766,7 +819,8 @@ private:
     std::vector<juce::Component*> genControls()
     {
         return { &styleBox, &editSteps, &partBox, &wholeSong, &barsBox, &fillBox, &fillLenBox, &feelBox, &sameBox, &varyBox, &cymBox, &crashStart, &variation, &swing, &newButton, &surpriseButton, &stopsBox, &dynamicsButton, &liveButton, &crescBox, &timeFeelBox, &followButton, &perDrum, &polyBox, &polyVoiceBox,
-                 &ownTempo, &tempo, &eachLoop, &songOn, &addSection, &removeSection, &moveLeft, &moveRight, &clearSong };
+                 &ownTempo, &tempo, &eachLoop, &songOn, &addSection, &removeSection, &moveLeft, &moveRight, &clearSong,
+                 &undoButton, &redoButton, &favButton };
     }
 
     void layoutGenerator (juce::Rectangle<int> r)
@@ -820,6 +874,11 @@ private:
         polyBox.setBounds (row36.removeFromLeft (260).reduced (0, 1));
         row36.removeFromLeft (10);
         polyVoiceBox.setBounds (row36.removeFromLeft (190).reduced (0, 1));
+        row36.removeFromLeft (12);
+        undoButton.setBounds (row36.removeFromLeft (56).reduced (0, 1));
+        redoButton.setBounds (row36.removeFromLeft (56).reduced (0, 1));
+        row36.removeFromLeft (6);
+        favButton.setBounds (row36.removeFromLeft (100).reduced (0, 1));
         r.removeFromTop (8);
         layoutSongRows (r);
     }
@@ -1144,8 +1203,204 @@ private:
             proc.groovePlayer.setLoop (loopButton.getToggleState());
             proc.playGroove (current, cursorSec);
         }
+        remember (playIt);
         dragHandle.repaint();
         repaint();
+    }
+
+    // ---- undo / redo: each groove made is remembered (a drag of a slider = one step: changes within 0.7 s join)
+    GenState stateNow() const
+    {
+        GenState st { gen, ownTempo.getToggleState(), tempo.getValue(), {} };
+        st.key = beatgen::songToText ({ gen }) + (st.own ? "|" + std::to_string ((int) st.bpm) : std::string ("|host"));
+        return st;
+    }
+    void remember (bool newStep)
+    {
+        if (playingSong()) return;
+        auto st = stateNow();
+        if (juce::isPositiveAndBelow (historyPos, (int) history.size()) && history[(size_t) historyPos].key == st.key) return;
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        history.resize ((size_t) (historyPos + 1));
+        if (! newStep && ! history.empty() && now - lastRemember < 700.0) history.back() = st;
+        else history.push_back (st);
+        while (history.size() > 50) history.erase (history.begin());
+        historyPos = (int) history.size() - 1;
+        lastRemember = now;
+        updateUndo();
+    }
+    void applyState (const GenState& st)
+    {
+        gen = st.set;
+        ownTempo.setToggleState (st.own, juce::dontSendNotification);
+        if (st.own) tempo.setValue (st.bpm, juce::dontSendNotification);
+        updateTempoEnabled();
+        showGenSettings();
+        regenerate (true);
+    }
+    void stepHistory (int by)
+    {
+        const int to = historyPos + by;
+        if (! juce::isPositiveAndBelow (to, (int) history.size())) return;
+        historyPos = to;
+        applyState (history[(size_t) to]);   // (regenerate finds it already there: no new step)
+        updateUndo();
+    }
+    void updateUndo()
+    {
+        undoButton.setEnabled (historyPos > 0 && ! playingSong());
+        redoButton.setEnabled (historyPos + 1 < (int) history.size() && ! playingSong());
+    }
+
+    // ---- favourites: grooves you keep ("bpm or host|name|groove text" lines in the user setting genFavs)
+    struct Fav { bool own; double bpm; juce::String name; beatgen::Settings set; };
+    std::vector<Fav> loadFavs() const
+    {
+        std::vector<Fav> out;
+        for (const auto& line : juce::StringArray::fromLines (settings->getValue ("genFavs")))
+        {
+            juce::StringArray f;
+            f.addTokens (line, "|", "");
+            if (f.size() < 3) continue;
+            const auto secs = beatgen::songFromText (line.fromFirstOccurrenceOf ("|", false, false).fromFirstOccurrenceOf ("|", false, false).toStdString());
+            if (secs.empty()) continue;
+            out.push_back ({ f[0] != "host", f[0].getDoubleValue(), f[1], secs[0] });
+        }
+        return out;
+    }
+    void saveFavs (const std::vector<Fav>& favs)
+    {
+        juce::StringArray lines;
+        for (const auto& f : favs)
+            lines.add ((f.own ? juce::String (f.bpm, 1) : juce::String ("host")) + "|" + f.name.removeCharacters ("|\n") + "|"
+                       + juce::String (beatgen::songToText ({ f.set })));
+        settings->setValue ("genFavs", lines.joinIntoString ("\n"));
+        settings->saveIfNeeded();
+    }
+    void favouritesMenu()
+    {
+        auto favs = loadFavs();
+        juce::PopupMenu m, forget;
+        m.addItem (1, "Keep this groove");
+        if (! favs.empty()) m.addSeparator();
+        for (int i = 0; i < (int) favs.size(); ++i)
+        {
+            m.addItem (100 + i, favs[(size_t) i].name);
+            forget.addItem (1000 + i, favs[(size_t) i].name);
+        }
+        if (! favs.empty()) { m.addSeparator(); m.addSubMenu ("Forget", forget); }
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&favButton), [this, favs] (int r) mutable
+        {
+            if (r == 1)
+            {
+                const auto st = stateNow();
+                const auto& style = beatgen::styleOf (gen.style);
+                juce::String name = juce::String (style.name) + ", " + beatgen::partName (gen.part)
+                                  + (st.own ? ", " + juce::String (juce::roundToInt (st.bpm)) + " BPM" : juce::String())
+                                  + "  (" + juce::Time::getCurrentTime().formatted ("%d %b %H:%M") + ")";
+                favs.push_back ({ st.own, st.bpm, name, gen });
+                saveFavs (favs);
+                savedMessage = "Kept: " + name;
+                repaint();
+            }
+            else if (r >= 1000 && r - 1000 < (int) favs.size())
+            {
+                favs.erase (favs.begin() + (r - 1000));
+                saveFavs (favs);
+            }
+            else if (r >= 100 && r - 100 < (int) favs.size())
+            {
+                const auto& f = favs[(size_t) (r - 100)];
+                GenState st { f.set, f.own, f.bpm, {} };
+                if (playingSong()) songOn.setToggleState (false, juce::dontSendNotification);
+                applyState (st);
+                remember (true);
+            }
+        });
+    }
+
+    // ---- practice: your notes against the groove playing
+    static int practiceFamily (int n)
+    {
+        switch (n)
+        {
+            case 35: case 36: return 36;                       // kick
+            case 37: case 38: case 40: return 38;              // snare, cross-stick, rimshot
+            case 23: case 42: case 44: case 46: return 42;     // hi-hat, however open
+            case 49: case 57: case 52: case 55: return 49;     // crashes, china, splash
+            case 51: case 53: case 59: return 51;              // ride, bell
+            default: return n;
+        }
+    }
+    void readPractice()
+    {
+        std::vector<PercForgeProcessor::PracticeHit> got;
+        // the grooves your notes may belong to: the one shown and the last few (a new variation every loop)
+        if (current != nullptr && (practiceSeqs.empty() || practiceSeqs.back() != current))
+        {
+            practiceSeqs.push_back (current);
+            while (practiceSeqs.size() > 4) practiceSeqs.pop_front();
+        }
+        if (queuedSeq != nullptr && std::find (practiceSeqs.begin(), practiceSeqs.end(), queuedSeq) == practiceSeqs.end())
+            practiceSeqs.push_back (queuedSeq);
+        if (proc.readPractice (got) == 0 || current == nullptr || current->length <= 0.0) return;
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const double window = juce::jmin (0.15, 0.4 * 60.0 / juce::jmax (30.0, current->bpm));
+        const double len = current->length;
+        for (const auto& h : got)
+        {
+            const auto it = std::find_if (practiceSeqs.begin(), practiceSeqs.end(), [&h] (const auto& q) { return q.get() == h.seq; });
+            if (it == practiceSeqs.end()) continue;
+            const auto& sq = **it;
+            const int fam = practiceFamily (h.note);
+            double best = 1.0e9;
+            int lane = -1;
+            for (const auto& e : sq.events)
+            {
+                if (practiceFamily (e.note) != fam) continue;
+                double d = h.t - e.time;
+                if (d > 0.5 * sq.length) d -= sq.length;
+                if (d < -0.5 * sq.length) d += sq.length;
+                if (std::abs (d) < std::abs (best)) { best = d; lane = e.note; }
+            }
+            const bool matched = lane >= 0 && std::abs (best) <= window;
+            const float ms = matched ? (float) (best * 1000.0) : 0.0f;
+            marks.push_back ({ h.t, matched ? lane : h.note, ms, matched, now });
+            if (matched)
+            {
+                auto& v = laneMs[lane];
+                v.push_back (ms);
+                while (v.size() > 32) v.pop_front();
+            }
+        }
+        const double keep = len * 1000.0;   // the marks of the last pass
+        marks.erase (std::remove_if (marks.begin(), marks.end(), [&] (const Mark& mk) { return now - mk.wall > keep; }), marks.end());
+        repaint (rollRect);
+    }
+    // a lane's average (relative to your zero) and spread
+    bool laneStats (int note, float& mean, float& spread) const
+    {
+        const auto it = laneMs.find (note);
+        if (it == laneMs.end() || it->second.size() < 2) return false;
+        double sum = 0.0;
+        for (float x : it->second) sum += x;
+        mean = (float) (sum / (double) it->second.size() - practiceZeroMs);
+        double dev = 0.0;
+        for (float x : it->second) dev += std::abs (x - practiceZeroMs - mean);
+        spread = (float) (dev / (double) it->second.size());
+        return true;
+    }
+    juce::String practiceSummary() const
+    {
+        int n = 0, good = 0;
+        double sum = 0.0;
+        for (const auto& [lane, v] : laneMs)
+            for (float x : v) { ++n; sum += x - practiceZeroMs; good += std::abs (x - practiceZeroMs) < 20.0 ? 1 : 0; }
+        if (n == 0) return "Practice: play along on your drums (e-drums / MIDI)";
+        const double mean = sum / n;
+        return "Practice: " + juce::String (juce::roundToInt (100.0 * good / n)) + " % on time (within 20 ms), overall "
+             + (std::abs (mean) < 3.0 ? juce::String ("on the beat")
+                                      : juce::String (juce::roundToInt (std::abs (mean))) + (mean > 0.0 ? " ms late" : " ms early"));
     }
 
     // the sections give the bars (their time signatures set each bar's length)
@@ -1692,6 +1947,9 @@ private:
         head.setRight (footKey.getX() - 6);
         g.setColour (Colours::text);
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+        if (practiceButton.getToggleState())
+            g.drawText (practiceSummary(), head, juce::Justification::centredLeft, true);
+        else
         g.drawText (jamMode ? "Jam: " + juce::String (proc.jam.styleName()) + ", " + juce::String (current->bpm, 0) + " BPM"
                     : genMode ? genInfo()
                             : currentFile().getFileNameWithoutExtension() + "   " + juce::String (current->bpm, 0) + " BPM, "
@@ -1784,6 +2042,43 @@ private:
             const float y = (float) lanes.getY() + laneH * (float) lane;
             g.setColour (proc.laneHeard (e.note) ? Colours::accent2.withAlpha (0.35f + 0.65f * e.velocity) : Colours::dimText.withAlpha (0.25f));
             g.fillRect (x, y + laneH * 0.15f, juce::jmax (2.0f, (float) lanes.getWidth() / 400.0f), laneH * 0.7f);
+        }
+        // practice: your notes (green on time, yellow a bit off, red off; a grey ring = a note the groove hasn't there)
+        if (practiceButton.getToggleState())
+        {
+            const float rr = juce::jlimit (3.0f, 6.0f, laneH * 0.32f);
+            for (const auto& mk : marks)
+            {
+                const auto it = std::find (notes.begin(), notes.end(), mk.lane);
+                if (it == notes.end()) continue;
+                const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (mk.t / current->length);
+                const float y = (float) lanes.getY() + laneH * (float) (it - notes.begin()) + laneH * 0.5f;
+                if (! mk.matched)
+                {
+                    g.setColour (Colours::dimText);
+                    g.drawEllipse (x - rr, y - rr, 2.0f * rr, 2.0f * rr, 1.5f);
+                    continue;
+                }
+                const float off = std::abs (mk.ms - (float) practiceZeroMs);
+                g.setColour (off < 15.0f ? Colours::accent2 : off < 35.0f ? Colours::accent : Colours::blood);
+                g.fillEllipse (x - rr, y - rr, 2.0f * rr, 2.0f * rr);
+                g.setColour (Colours::lcd);
+                g.drawEllipse (x - rr, y - rr, 2.0f * rr, 2.0f * rr, 1.0f);
+            }
+            g.setFont (juce::FontOptions (juce::jlimit (8.0f, 11.0f, laneH * 0.75f), juce::Font::bold));
+            for (size_t i = 0; i < notes.size(); ++i)
+            {
+                float mean = 0.0f, spread = 0.0f;
+                if (! laneStats (notes[i], mean, spread)) continue;
+                const juce::String txt = (std::abs (mean) < 5.0f ? juce::String ("on time")
+                                                                   : juce::String (juce::roundToInt (std::abs (mean))) + (mean > 0.0f ? " ms late" : " ms early"))
+                                       + "  +-" + juce::String (juce::roundToInt (spread));
+                const auto box = juce::Rectangle<float> ((float) lanes.getRight() - 120.0f, (float) lanes.getY() + laneH * (float) i, 116.0f, laneH);
+                g.setColour (Colours::lcd.withAlpha (0.8f));
+                g.fillRoundedRectangle (box.reduced (0.0f, 1.0f), 3.0f);
+                g.setColour (std::abs (mean) < 15.0f ? Colours::accent2 : std::abs (mean) < 35.0f ? Colours::accent : Colours::blood);
+                g.drawText (txt, box, juce::Justification::centred, false);
+            }
         }
         // feet: how each kick is played (FootTech.h). A coloured line under swivel / heel-toe slide / heel down strokes,
         // the technique's mark where it starts, a dot under kicks the left foot plays
@@ -2120,6 +2415,18 @@ private:
     juce::ToggleButton crashStart { "Crash at the start" };
     juce::Slider variation, swing;
     juce::TextButton newButton { "New variation (dice)" }, surpriseButton { "Surprise me" };
+    juce::TextButton undoButton { "Undo" }, redoButton { "Redo" }, favButton { "Favourites" };
+    juce::ToggleButton practiceButton { "Practice" };
+    juce::TextButton zeroButton { "Zero it" };
+    // undo / redo of the generator (each groove you made: Surprise me, dice, any change)
+    std::vector<GenState> history;
+    int historyPos = -1;
+    double lastRemember = 0.0;
+    // practice: your notes against the groove
+    std::vector<Mark> marks;
+    std::map<int, std::deque<float>> laneMs;   // lane note -> your last offsets (ms, + = late)
+    double practiceZeroMs = 0.0;
+    std::deque<std::shared_ptr<perc::GrooveSeq>> practiceSeqs;
 
     // ---------------------------------------------------------------- the character view (drummer shape + sliders)
     int genView = 0;   // 0 = the drummer shape, 2 = More settings (every setting)
@@ -2159,7 +2466,8 @@ private:
                                     (juce::Component*) &eachLoop, (juce::Component*) &editSteps, (juce::Component*) &songOn, (juce::Component*) &addSection,
                                     (juce::Component*) &removeSection, (juce::Component*) &moveLeft, (juce::Component*) &moveRight,
                                     (juce::Component*) &clearSong, (juce::Component*) &wholeSong, (juce::Component*) &dynamicsButton,
-                                    (juce::Component*) &liveButton, (juce::Component*) &polyBox, (juce::Component*) &polyVoiceBox })
+                                    (juce::Component*) &liveButton, (juce::Component*) &polyBox, (juce::Component*) &polyVoiceBox,
+                                    (juce::Component*) &undoButton, (juce::Component*) &redoButton, (juce::Component*) &favButton })
             if (c == k) return true;   // in every view
         const bool mapOnly = c == &radar || c == &pushAxis || c == &looseAxis || c == &hatsAxis
                           || c == &fillSizeStep || c == &drummerBox;
@@ -2319,13 +2627,18 @@ private:
         r.removeFromTop (4);
         auto body = r;
         auto actions = body.removeFromBottom (28);
-        newButton.setBounds (actions.removeFromLeft (150).reduced (0, 1));
+        newButton.setBounds (actions.removeFromLeft (140).reduced (0, 1));
+        actions.removeFromLeft (6);
+        surpriseButton.setBounds (actions.removeFromLeft (105).reduced (0, 1));
+        actions.removeFromLeft (6);
+        undoButton.setBounds (actions.removeFromLeft (52).reduced (0, 1));
+        redoButton.setBounds (actions.removeFromLeft (52).reduced (0, 1));
+        actions.removeFromLeft (6);
+        favButton.setBounds (actions.removeFromLeft (92).reduced (0, 1));
         actions.removeFromLeft (8);
-        surpriseButton.setBounds (actions.removeFromLeft (120).reduced (0, 1));
-        actions.removeFromLeft (12);
-        eachLoop.setBounds (actions.removeFromLeft (220).reduced (0, 1));
-        actions.removeFromLeft (12);
-        editSteps.setBounds (actions.removeFromLeft (110).reduced (0, 1));
+        editSteps.setBounds (actions.removeFromRight (100).reduced (0, 1));
+        actions.removeFromRight (8);
+        eachLoop.setBounds (actions.reduced (0, 1));
         body.removeFromBottom (8);
         radar.setBounds (body.removeFromLeft (juce::jmin (440, body.getWidth() / 2)));
         body.removeFromLeft (14);

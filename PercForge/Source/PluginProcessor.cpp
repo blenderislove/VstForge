@@ -594,6 +594,8 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     std::array<Ev, 1024> evs;
     int ne = 0;
     float livePedal = engine.hatPedal;   // the pedal as it is at each MIDI message of this block
+    std::array<std::array<int, 3>, 64> played;   // practice: when, note, velocity (x 1000) of your notes this block
+    int numPlayed = 0;
     for (const auto meta : midi)
     {
         const auto msg = meta.getMessage();
@@ -613,6 +615,8 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 learnedNote.store ((lp << 8) | inNote);
             const int mapped = noteMap[(size_t) inNote].load (std::memory_order_relaxed);
             const int note = mapped >= 0 ? mapped : inNote;
+            if (numPlayed < (int) played.size())
+                played[(size_t) numPlayed++] = { when, note, (int) (msg.getFloatVelocity() * 1000.0f) };
             // a live open-hat stroke with a pedal (CC4) plays as open / half-open / closed by where the pedal is
             const int openHat = (int) engine.pads[6].note;
             if (hatPedalSeen && note == openHat && ne < (int) evs.size())
@@ -635,6 +639,19 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         std::array<perc::GroovePlayer::Hit, 512> grooveHits;
         if (jam.listening.load())   // the jam keeps the groove on the tempo it hears (the ear has heard this block)
             jam.drive.process (groovePlayer, (double) jam.ear.total.load() - numSamples, numSamples, getSampleRate());
+        // practice: where in the groove each of your notes fell (before collect() moves the groove on)
+        if (numPlayed > 0 && practiceOn.load (std::memory_order_relaxed))
+            if (const auto* sq = groovePlayer.audioSeq(); sq != nullptr && sq->length > 0.0)
+            {
+                const double t0 = groovePlayer.timeNow(), r = groovePlayer.speed(), sr = getSampleRate();
+                for (int i = 0; i < numPlayed; ++i)
+                {
+                    const auto& pl = played[(size_t) i];
+                    const int w = practiceWrite.load (std::memory_order_relaxed);
+                    practiceRing[(size_t) (w % kPracticeRing)] = { sq, std::fmod (t0 + pl[0] / sr * r, sq->length), pl[1], (float) pl[2] * 0.001f };
+                    practiceWrite.store (w + 1, std::memory_order_release);
+                }
+            }
         const int numGrooveHits = groovePlayer.collect (getSampleRate(), numSamples, grooveHits.data(), (int) grooveHits.size());
         for (int i = 0; i < numGrooveHits && ne < (int) evs.size(); ++i)
             if (! laneSilent[(size_t) (grooveHits[(size_t) i].note & 127)].load (std::memory_order_relaxed))   // muted / not soloed lanes
