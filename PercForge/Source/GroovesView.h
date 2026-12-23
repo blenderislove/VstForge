@@ -375,7 +375,7 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         // a click (not a drag) in the notes picture: the cursor goes there, and playing jumps there
-        if (dragging || gridClick || e.getDistanceFromDragStart() > 6 || current == nullptr || current->length <= 0.0) return;
+        if (jamMode || dragging || gridClick || e.getDistanceFromDragStart() > 6 || current == nullptr || current->length <= 0.0) return;   // the jam keeps its own time
         auto lanes = rollLanes();
         if (genMode) lanes = rollRect.reduced (8).removeFromTop (16).withLeft (lanes.getX());   // the lanes edit the grid
         if (! lanes.contains (e.getMouseDownPosition())) return;
@@ -386,8 +386,8 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        // drag the selected groove out of the picture, into the DAW
-        if (gridClick) return;
+        // drag the selected groove out of the picture, into the DAW (not the jam's: keep it, then open it in the generator)
+        if (gridClick || jamMode) return;
         if (rollRect.contains (e.getMouseDownPosition()) && e.getDistanceFromDragStart() > 6 && ! dragging)
             if (auto f = currentFile(); f.existsAsFile())
             {
@@ -1828,7 +1828,7 @@ private:
     std::unique_ptr<JamView> jamView;
     std::vector<int> extraLanes;   // empty lanes added to the notes picture (to click hits into)
     bool gridClick = false;
-    static constexpr int kJamHeight = 196;
+    static constexpr int kJamHeight = 226;
     juce::ComboBox styleBox, barsBox, fillBox, fillLenBox, cymBox, feelBox, sameBox, varyBox, partBox, stopsBox;
     juce::ToggleButton liveButton { "Live drummer" };
     juce::ToggleButton dynamicsButton { "Part dynamics" }, perDrum { "Drag: one track per drum" };

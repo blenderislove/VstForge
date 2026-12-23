@@ -114,6 +114,32 @@ public:
             g.setFont (juce::FontOptions (10.0f));
             g.drawText ("IN", meterRect.translated (0, -12).withHeight (12), juce::Justification::centredLeft, false);
         }
+        // where it is: 1 listen, 2 hear a steady beat, 3 come in on the 1, 4 play along (paused = back to 2)
+        {
+            using S = jam::Session::Shown;
+            const auto sh = proc.jam.shown;
+            const bool heardBeat = proc.jam.heard.heard;
+            const int at = sh == S::off ? 0 : sh == S::playing ? 4 : sh == S::comingIn ? 3 : heardBeat ? 2 : 1;
+            const char* steps[] { "1  Listen", "2  Hear a steady beat", "3  Come in on your 1", "4  Play along" };
+            auto row = stepsRect;
+            const int w = row.getWidth() / 4;
+            for (int i = 0; i < 4; ++i)
+            {
+                auto b = row.removeFromLeft (w).reduced (2, 0).toFloat();
+                const bool done = i + 1 < at, now = i + 1 == at;
+                g.setColour (now ? Colours::accent2.withAlpha (0.9f) : done ? Colours::accent2.withAlpha (0.35f) : Colours::lcd.withAlpha (0.6f));
+                g.fillRoundedRectangle (b, 4.0f);
+                g.setColour (now ? Colours::lcd : done ? Colours::text : Colours::dimText);
+                g.setFont (juce::FontOptions (12.0f, now ? juce::Font::bold : juce::Font::plain));
+                g.drawText (steps[i], b, juce::Justification::centred, true);
+            }
+            if (sh == S::paused)
+            {
+                g.setColour (Colours::accent);
+                g.setFont (juce::FontOptions (11.0f));
+                g.drawText ("paused: play again and it comes back in", stepsRect.translated (0, 15).withHeight (12), juce::Justification::centredRight, false);
+            }
+        }
         g.setColour (Colours::dimText);
         g.setFont (juce::FontOptions (11.0f));
         g.drawText ("Drums early by", earlyLabel, juce::Justification::centredRight, false);
@@ -134,7 +160,9 @@ public:
         meterRect = top.removeFromRight (120).withSizeKeepingCentre (110, 10).translated (0, 6);
         top.removeFromRight (8);
         statusRect = top;
-        r.removeFromTop (8);
+        r.removeFromTop (6);
+        stepsRect = r.removeFromTop (22);
+        r.removeFromTop (6);
         auto opts = r.removeFromTop (26);
         kickButton.setBounds (opts.removeFromLeft (170));
         busyButton.setBounds (opts.removeFromLeft (220));
@@ -229,6 +257,7 @@ private:
         removeButton.setEnabled (any);
         if (h != headline || d != detail) { headline = h; detail = d; repaint (statusRect); }
         repaint (meterRect.expanded (2, 14));
+        repaint (stepsRect.expanded (0, 16));
     }
 
     void keepThis()
@@ -311,6 +340,6 @@ private:
     juce::TextButton keepButton { "Keep this" }, otherButton { "Something else" }, openButton { "Open in beat generator" },
         addButton { "Add to song" }, removeButton { "Remove" };
     juce::ComboBox keptBox;
-    juce::Rectangle<int> statusRect, meterRect, earlyLabel, keptLabel, helpRect;
+    juce::Rectangle<int> statusRect, meterRect, stepsRect, earlyLabel, keptLabel, helpRect;
     juce::String headline, detail;
 };

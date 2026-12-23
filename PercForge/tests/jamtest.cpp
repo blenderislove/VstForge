@@ -320,6 +320,17 @@ static void testSession (const Riff& rf, double bpm, const char* expectStyleWord
     const auto k = ses.keepThis();
     check (k.set.style == ses.style && ses.liked.count (jam::meterKey (ses.heard)) == 1 && std::abs (k.bpm - bpm) < 2.0,
            "keep this: the groove and its style for " + jam::meterKey (ses.heard));
+    // Listen off: the drums stop (the processor stops running the drive then, so the session must stop them itself)
+    ses.setListening (false, player);
+    std::array<perc::GroovePlayer::Hit, 64> after;
+    int late = 0;
+    for (int b = 0; b < 40; ++b)
+    {
+        std::fill (buf.begin(), buf.end(), 0.0f);
+        if (ses.listening.load()) ses.drive.process (player, (double) ses.ear.total.load(), 256, kSr);   // as the processor does
+        late += player.collect (kSr, 256, after.data(), (int) after.size()) > 0 ? 1 : 0;
+    }
+    check (player.nowPlaying() == nullptr && late <= 1, "listen off: the drums stop");
 }
 
 int main()

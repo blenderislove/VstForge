@@ -91,12 +91,29 @@ public:
     void setListening (bool on, perc::GroovePlayer& player)
     {
         if (on == listening.load()) return;
-        if (on) { ear.askReset(); conductor.listen (true); shown = Shown::listening; style = -1; heard = {}; }
+        if (on)
+        {
+            ear.askReset();
+            conductor.listen (true);
+            shown = Shown::listening;
+            style = -1;
+            heard = guess = {};
+            quietFor = 0.0f;
+            notesHeard = 0;
+            drive.stopNow.store (false);
+            drive.startSeq.store (nullptr);
+        }
         else
         {
             conductor.listen (false);
+            // the audio thread only runs the drive while listening, so stop the drums here (not via the drive)
+            drive.startSeq.store (nullptr);
             drive.stopNow.store (true);
+            if (drive.running.load() || player.nowPlaying() == current.get()) player.stop();
             player.queue (nullptr);
+            drive.running.store (false);
+            player.setRate (1.0);
+            queued.reset();
             shown = Shown::off;
         }
         listening.store (on);
