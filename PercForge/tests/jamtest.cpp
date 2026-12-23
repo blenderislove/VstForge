@@ -187,14 +187,15 @@ static void testPlayAlong (const Riff& rf, double bpm0, double bpm1, int bars, c
     ear.prepare (kSr);
     jam::Conductor cond;
     cond.listen (true);
+    cond.stopBars = 1;   // stop after a bar without a note
     jam::Drive drive;
     perc::GroovePlayer player;
     std::vector<std::shared_ptr<perc::GrooveSeq>> keep;
     std::vector<std::tuple<double, float, bool>> notes;
     std::mt19937 rng (11);
     const auto played = schedule (rf, 0.5 * kSr, bars, 60.0 / bpm0, 60.0 / bpm1, notes, 4.0, rng);
-    // then 2 s of silence, then 6 bars again
-    const double back = played.end + 2.0 * kSr;
+    // then 2.5 bars of silence, then 6 bars again
+    const double back = played.end + 2.5 * 4.0 * 60.0 / bpm1 * rf.hits.size() / (4.0 * rf.quarterTatums) * kSr;
     const auto again = schedule (rf, back, 6, 60.0 / bpm1, 60.0 / bpm1, notes, 4.0, rng);
     std::vector<double> drumOnes, drumAll;
     double startedAt = -1.0, restartedAt = -1.0;
@@ -267,7 +268,7 @@ static void testPlayAlong (const Riff& rf, double bpm0, double bpm1, int bars, c
                    (lastBeforePause - played.end) / kSr, (restartedAt - back) / kSr / barSec);
     if (offBeat) std::printf ("    (%d drum 1s away from yours)\n", offBeat);
     const bool ok = startedAt > 0.0 && (startedAt - played.downbeats[0]) / kSr < 3.2 * barSec && n > 4 && sum / n < meanMs * 0.001 * kSr
-                    && worst < 0.035 * kSr && offBeat == 0 && lastBeforePause - played.end < 0.6 * kSr
+                    && worst < 0.035 * kSr && offBeat == 0 && lastBeforePause - played.end < 1.7 * barSec * kSr
                     && restartedAt > 0.0 && (restartedAt - back) / kSr < 3.2 * barSec;
     check (ok, what);
 }
@@ -279,6 +280,7 @@ static void testSession (const Riff& rf, double bpm, const char* expectStyleWord
     perc::GroovePlayer player;
     ses.ear.prepare (kSr);
     ses.earlyMs = 0.0;
+    ses.countIn = false;   // by ear
     ses.setListening (true, player);
     std::vector<std::tuple<double, float, bool>> notes;
     std::mt19937 rng (5);
@@ -333,6 +335,92 @@ static void testSession (const Riff& rf, double bpm, const char* expectStyleWord
     check (player.nowPlaying() == nullptr && late <= 1, "listen off: the drums stop");
 }
 
+// Counted in: your tempo and bar are set; a count-in bar, two bars you play alone, then the drums join with your
+// accents on the kick. A one-beat rest inside the riff doesn't stop them; stopping does (after 2 bars); starting
+// again off the old grid, they join on your next 1.
+static void testCountIn()
+{
+    std::printf ("counted in:\n");
+    const auto rf = riffs()[1];   // the syncopated chug: accents on the 1 and the "and" of 2
+    jam::Session ses;
+    perc::GroovePlayer player;
+    ses.ear.prepare (kSr);
+    ses.earlyMs = 0.0;
+    ses.countIn = true;
+    ses.countBpm = 120.0;
+    ses.meter = 0;
+    ses.aloneBars = 2;
+    ses.stopBars = 2;
+    ses.setListening (true, player);
+    const double bar = 2.0 * kSr;   // 4/4 at 120
+    std::vector<std::tuple<double, float, bool>> notes;
+    std::mt19937 rng (9);
+    // you come in after the count-in bar: 8 bars, a beat's rest in bar 6 (the "and" of 2 .. 4 gone), then stop
+    auto a = schedule (rf, 1.0 * bar, 8, 0.5, 0.5, notes, 4.0, rng);
+    notes.erase (std::remove_if (notes.begin(), notes.end(), [&] (const auto& n)
+                 { const double t = std::get<0> (n); return t > a.downbeats[5] + 0.3 * bar && t < a.downbeats[5] + 0.999 * bar; }), notes.end());
+    // then 4 bars of nothing, and you start again half a beat off the old grid
+    const double again = a.end + 4.0 * bar + 0.25 * kSr;
+    auto b = schedule (rf, again, 6, 0.5, 0.5, notes, 4.0, rng);
+    std::sort (notes.begin(), notes.end());
+
+    Guitar g;
+    g.muteAt = -1.0;
+    std::vector<float> buf (256);
+    size_t next = 0;
+    double now = 0.0, nextStep = 0.0, firstKick = -1.0, stoppedAt = -1.0, backKick = -1.0;
+    bool pausedInRest = false;
+    std::vector<double> kicks;
+    while (now < b.end)
+    {
+        while (next < notes.size() && std::get<0> (notes[next]) < now + 256)
+        {
+            g.pluck (std::get<0> (notes[next]), std::get<1> (notes[next]), std::get<2> (notes[next]), now);
+            ++next;
+        }
+        g.muteAt = (now > a.end && now < again) ? a.end : -1.0;
+        g.render (buf.data(), 256, now);
+        ses.ear.process (buf.data(), nullptr, 256);
+        if (now >= nextStep) { nextStep += 0.05 * kSr; ses.tick (player, kSr); }
+        ses.drive.process (player, (double) ses.ear.total.load() - 256, 256, kSr);
+        std::array<perc::GroovePlayer::Hit, 64> hits;
+        const int c = player.collect (kSr, 256, hits.data(), (int) hits.size());
+        for (int i = 0; i < c; ++i)
+            if (hits[(size_t) i].note == beatgen::kKick)
+            {
+                const double t = now + hits[(size_t) i].offset;
+                kicks.push_back (t);
+                if (firstKick < 0.0) firstKick = t;
+                if (stoppedAt >= 0.0 && backKick < 0.0 && t > again) backKick = t;
+            }
+        if (now > a.downbeats[5] && now < a.downbeats[6] + 0.5 * bar && ses.shown == jam::Session::Shown::paused) pausedInRest = true;
+        if (stoppedAt < 0.0 && now > a.end && ses.shown == jam::Session::Shown::paused) stoppedAt = now;
+        now += 256;
+    }
+    char what[200];
+    std::snprintf (what, sizeof what, "the drums join after the count-in and your 2 bars (first kick %.0f ms off the bar)", (firstKick - 3.0 * bar) / kSr * 1000.0);
+    check (firstKick >= 0.0 && std::abs (firstKick - 3.0 * bar) < 0.01 * kSr, what);
+    int onOne = 0, ones = 0, onAnd2 = 0;
+    for (int k = 2; k < 8; ++k)
+    {
+        ++ones;
+        const double d = a.downbeats[(size_t) k];
+        for (double t : kicks)
+        {
+            if (std::abs (t - d) < 0.02 * kSr) ++onOne;
+            if (std::abs (t - (d + 1.5 * 0.5 * kSr)) < 0.02 * kSr) { ++onAnd2; break; }
+        }
+    }
+    std::snprintf (what, sizeof what, "kick on your 1s (%d of %d) and on your accent on the and of 2 (%d)", onOne, ones, onAnd2);
+    check (onOne >= ones - 1 && onAnd2 >= ones - 2, what);
+    check (! pausedInRest, "a beat's rest inside the riff doesn't stop the drums");
+    std::snprintf (what, sizeof what, "you stop: the drums stop after 2 bars (%.1f bars)", (stoppedAt - a.end) / bar);
+    check (stoppedAt > a.end + 1.8 * bar && stoppedAt < a.end + 3.0 * bar, what);
+    std::snprintf (what, sizeof what, "you start again off the old grid: they join on your next 1 (%.0f ms off)",
+                   backKick < 0.0 ? 9999.0 : (backKick - b.downbeats[1]) / kSr * 1000.0);
+    check (backKick >= 0.0 && std::abs (backKick - b.downbeats[1]) < 0.03 * kSr, what);
+}
+
 int main()
 {
     testHearing();
@@ -347,6 +435,7 @@ int main()
     testSession (rs[0], 120.0, "");
     testSession (rs[6], 130.0, "7/8");
     testSession (rs[2], 100.0, "huffle");
+    testCountIn();
     std::printf (failures ? "jam: %d FAILED\n" : "jam: ALL OK\n", failures);
     return failures ? 1 : 0;
 }

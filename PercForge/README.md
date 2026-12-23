@@ -254,8 +254,10 @@ songo, mozambique, the Purdie shuffle and gospel chops), then:
   **Same groove:** how long one roll of that dice lasts: for 2 / 4 / 8 bars or the whole groove the bars repeat (a groove
   that stays a groove), "New every bar" = every bar different. **Variation bar:** every 2nd / 4th / 8th bar adds a little
   extra on top, with its own dice (the end of a phrase). **Swing:** the off sixteenths (100 % = triplet feel).
-- **New variation (dice):** same settings, new variation and fills. **Surprise me:** a new style from the same family,
-  length, fills and variation.
+- **New variation (dice):** same settings, new variation and fills. **Surprise me:** something really different: a style from
+  anywhere (a third of the time from the same family), a song part (verse, chorus, bridge, breakdown, intro), a new
+  drummer character (ghosts, cymbals, loudness, push, looseness, hats), length, fills, tempo, and now and then stops or
+  a polyrhythm.
 It plays at the song's tempo. **Drag to track** puts exactly what you hear on a track (General MIDI notes, so it also
 works with other drum plugins); **Save MIDI...** writes it to a file.
 
@@ -284,17 +286,25 @@ Each song section has its own, saved with the song.
 
 ## Jam: the drummer plays along with you
 
-On the Grooves page press **Jam**, then **Listen**, and play your guitar. Send the guitar into PercForge's input (in
-REAPER: a send from the guitar track to the PercForge track, channels 1/2, the guitar track armed with monitoring on).
-The drummer listens for a couple of bars, works out the tempo, whether you play straight or with a triplet / shuffle
-feel, and the time signature (4/4, 3/4, 6/8, 5/4, 7/8 as 2+2+3 or 3+2+2, 9/8), then comes in on your next 1 with a
-style written for it (the beat generator's style when it fits). It follows you when you speed up or slow down, stops
-when you stop (silence, a muted string, or a chord left ringing for a bar and a half) and comes back in when you start
-again.
+On the Grooves page press **Jam**. Send the guitar into PercForge's input (in REAPER: a send from the guitar track to
+the PercForge track, the guitar track armed with monitoring on; to keep the guitar out of the drum track, send it to
+channels 3/4 and set PercForge's input pins to 3/4). Two ways to start:
 
-- **Kick on my accents**: the kick plays where you dig in (strong strums, chugs), always with the 1.
-- **Busier when I play busier**: more notes from you = more variation and ghost notes from the drums.
-- **Live drummer**: played like a person (fills rush a little, the weaker hand softer in fast runs); off = as written.
+- **Count me in** (the default): set the **Tempo** (or **Song tempo**) and the time signature (4/4, shuffle, 3/4, 6/8,
+  5/4, 7/8 as 2+2+3 or 3+2+2, 9/8) and press **Count me in**. A bar of sticks, then you play 1, 2 or 4 bars alone (a
+  soft hi-hat **Click** on the beats, or silence), and the drums join on the next 1 with what you played: the kick on
+  your accents, as busy as you. Nothing has to be guessed, so it is right from the first bar.
+- **Find my tempo by ear**: just play. The drummer listens for a couple of bars, works out the tempo, straight or
+  triplet / shuffle, and the time signature, then comes in on your next 1, and follows you when you speed up or slow
+  down.
+
+The drums stop when you stop: **Stop 1 / 2 / 4 bars after I stop** (no new note for that long, then half a second of
+silence; rests inside a riff and chords left ringing don't count), or **Never stop by itself**. Start again and they
+come back: counted in, your first note is the 1 and they join on the next one.
+
+- **Kick on accents**: the kick plays where you dig in (strong strums, chugs), always with the 1.
+- **Busier with me**: more notes from you = more variation and ghost notes from the drums.
+- **Live**: played like a person (fills rush a little, the weaker hand softer in fast runs); off = as written.
 - **Drums early by**: your audio interface's delay (in and out). Drums late: move it right.
 - **Keep this**: remembers the groove playing (style, variation, the kick it heard, the tempo) under **Kept**, and
   plays this style first the next time you play in this time signature. **Something else**: another style for what you
@@ -303,6 +313,12 @@ again.
   **Add to song** to put it in the generator's song after the selected section.
 
 The jam keeps going with the PercForge window closed. While listening, the Trigger lanes are off.
+
+## Lanes: mute and solo
+
+Every lane of the notes picture (My MIDI files, the beat generator, the jam) has **M** (mute) and **S** (solo): hear the
+snare alone, or the groove without the hi-hat. Right-click (or alt-click) an M or S clears them all. Dragging the
+groove into your song takes only the lanes you hear. Your own playing and the trigger lanes are never muted.
 
 ## The grid: add and take out hits by hand
 

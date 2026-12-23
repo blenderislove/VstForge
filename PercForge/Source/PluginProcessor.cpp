@@ -637,7 +637,8 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             jam.drive.process (groovePlayer, (double) jam.ear.total.load() - numSamples, numSamples, getSampleRate());
         const int numGrooveHits = groovePlayer.collect (getSampleRate(), numSamples, grooveHits.data(), (int) grooveHits.size());
         for (int i = 0; i < numGrooveHits && ne < (int) evs.size(); ++i)
-            evs[(size_t) ne++] = { grooveHits[(size_t) i].offset, 0, grooveHits[(size_t) i].note, grooveHits[(size_t) i].velocity };
+            if (! laneSilent[(size_t) (grooveHits[(size_t) i].note & 127)].load (std::memory_order_relaxed))   // muted / not soloed lanes
+                evs[(size_t) ne++] = { grooveHits[(size_t) i].offset, 0, grooveHits[(size_t) i].note, grooveHits[(size_t) i].velocity };
         std::stable_sort (evs.begin(), evs.begin() + ne, [] (const Ev& x, const Ev& y) { return x.offset < y.offset; });
     }
 

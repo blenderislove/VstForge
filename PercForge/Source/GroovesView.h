@@ -117,7 +117,7 @@ public:
         o.osxLibrarySubFolder = "Application Support";
         settings = std::make_unique<juce::PropertiesFile> (o);
 
-        dragHandle.fileToDrag = [this] { return genMode && perDrum.getToggleState() ? perDrumFile (genFile) : currentFile(); };
+        dragHandle.fileToDrag = [this] { return heardOnly (genMode && perDrum.getToggleState() ? perDrumFile (genFile) : currentFile()); };
         dragHandle.setTooltip ("Press here and drag onto a track (or the empty space below the tracks) to put this groove in your song");
         addAndMakeVisible (dragHandle);
         saveButton.setTooltip ("Save this groove as a .mid file, e.g. into your project folder. In REAPER: Insert > Media file.");
@@ -348,6 +348,16 @@ public:
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (int note = 0; const int which = laneButtonAt (e.getPosition(), note))
+        {
+            auto& set = which == 1 ? proc.laneMute : proc.laneSolo;
+            if (e.mods.isAltDown() || e.mods.isPopupMenu()) set.clear();   // alt / right-click: clear all
+            else if (! set.insert (note).second) set.erase (note);
+            proc.updateLanes();
+            gridClick = true;
+            repaint (rollRect);
+            return;
+        }
         if (GridSpot spot; gridSpotAt (e.getPosition(), spot))
         {
             if (e.mods.isPopupMenu()) gridMenu (spot);
@@ -389,7 +399,7 @@ public:
         // drag the selected groove out of the picture, into the DAW (not the jam's: keep it, then open it in the generator)
         if (gridClick || jamMode) return;
         if (rollRect.contains (e.getMouseDownPosition()) && e.getDistanceFromDragStart() > 6 && ! dragging)
-            if (auto f = currentFile(); f.existsAsFile())
+            if (auto f = heardOnly (currentFile()); f.existsAsFile())
             {
                 dragging = true;
                 juce::DragAndDropContainer::performExternalDragDropOfFiles ({ GrooveDragHandle::dragAddress (f) }, false, this,
@@ -624,7 +634,7 @@ private:
                               "Same groove)");
         swing.setTooltip ("Swings the off sixteenths (100 % = triplet feel). Triplet styles are already swung");
         newButton.setTooltip ("Roll the dice: the same settings, new variation and fills");
-        surpriseButton.setTooltip ("Roll everything: a style from the same family, length, fills, variation");
+        surpriseButton.setTooltip ("Something really different: any style, a song part, a new drummer character, fills, tempo, sometimes stops or a polyrhythm");
         for (auto* b : { &newButton, &surpriseButton }) b->getProperties().set ("noLed", true);
 
         // the last settings (a user setting, like the MIDI folder)
@@ -951,33 +961,54 @@ private:
         gen.varyEvery = kVary[juce::jlimit (0, 3, varyBox.getSelectedId() - 1)];
     }
 
-    // a random style from the same family (metal stays metal), fills and variation; keepLength for "every loop"
+    // "Surprise me": really something else. A style from anywhere (a third of the time from the same family), a song
+    // part, the drummer's character (ghosts, cymbals, loud, push, loose, hats), fills, now and then stops or a
+    // polyrhythm. keepLength for "every loop" (the length and dice stay, so the loop keeps its shape).
     static beatgen::Settings surprised (beatgen::Settings s, bool keepLength)
     {
+        using namespace beatgen;
         auto& r = juce::Random::getSystemRandom();
-        const auto& st = beatgen::styles();
-        juce::Array<int> family;
-        const auto fam = beatgen::familyOf (st[(size_t) beatgen::baseStyleOf (s.style)]);   // your own style: its base's family
+        auto chance = [&r] (float p) { return r.nextFloat() < p; };
+        auto between = [&r] (float lo, float hi) { return lo + (hi - lo) * r.nextFloat(); };
+        const auto& st = styles();
+        const auto fam = familyOf (st[(size_t) baseStyleOf (s.style)]);
+        const bool sameFamily = chance (0.33f);
+        juce::Array<int> pick;
         for (int i = 0; i < (int) st.size(); ++i)
-            if (beatgen::familyOf (st[(size_t) i]) == fam && (i != s.style || ! keepLength)) family.add (i);
-        if (! family.isEmpty()) s.style = family[r.nextInt (family.size())];
+            if (i != s.style && ! st[(size_t) i].konnakol && (! sameFamily || familyOf (st[(size_t) i]) == fam)) pick.add (i);
+        if (! pick.isEmpty()) s.style = pick[r.nextInt (pick.size())];
+        else if (! st.empty()) s.style = r.nextInt ((int) st.size());
+
+        // the part: mostly a groove, verse or chorus, sometimes an intro, bridge (half-time) or breakdown
+        const int parts[] { kGroove, kGroove, kVerse, kChorus, kChorus, kIntro, kBridge, kBreakdown };
+        s.part = parts[r.nextInt (8)];
         if (! keepLength)
         {
             const int barsPick[] { 2, 4, 4, 8, 8, 16 };
             s.bars = barsPick[r.nextInt (6)];
-            const int fillPick[] { 0, 2, 4, 4, 8 };
-            s.fillEvery = juce::jmin (s.bars, fillPick[r.nextInt (5)]);
-            s.fillLength = r.nextInt (5);
-        }
-        s.variation = 0.1f + 0.7f * r.nextFloat();
-        s.swing = beatgen::styleOf (s.style).swing;
-        if (! keepLength)
-        {
-            const int dicePick[] { 2, 4, 4, 8, 0 };
-            s.diceEvery = dicePick[r.nextInt (5)];
+            const int dicePick[] { 1, 2, 4, 4, 8, 0 };
+            s.diceEvery = dicePick[r.nextInt (6)];
             const int varyPick[] { 0, 2, 4, 4 };
             s.varyEvery = varyPick[r.nextInt (4)];
         }
+        const int fillPick[] { 0, 2, 4, 4, 8 };
+        s.fillEvery = juce::jmin (s.bars, fillPick[r.nextInt (5)]);
+        s.fillLength = r.nextInt (5);
+        s.fillFeel = r.nextInt (3);
+        s.variation = between (0.1f, 0.9f);
+        s.swing = chance (0.75f) ? -1.0f : between (0.0f, 0.6f);   // mostly the style's own swing
+        // the drummer: each trait either as the style has it or pushed somewhere new
+        s.ghosts = chance (0.4f) ? -1.0f : between (0.0f, 1.0f);
+        s.cymbals = chance (0.4f) ? -1.0f : between (0.0f, 1.0f);
+        s.loud = chance (0.3f) ? 0.0f : between (-0.8f, 0.9f);
+        s.push = chance (0.4f) ? 0.0f : between (-0.8f, 0.8f);
+        s.loose = chance (0.4f) ? 0.0f : between (-0.8f, 0.8f);
+        s.hats = chance (0.4f) ? 0.0f : between (-0.9f, 0.9f);
+        s.crescendo = chance (0.7f) ? 0.0f : between (-0.7f, 0.9f);
+        s.stops = chance (0.75f) ? 0 : 1 + r.nextInt (5);
+        s.poly = chance (0.75f) ? 0 : 1 + r.nextInt (juce::jmax (1, (int) polyrhythms().size() - 1));
+        s.polyVoice = r.nextInt (juce::jmax (1, kNumPolyVoices));
+        s.edits.clear();   // grid changes belong to the groove they were made on
         s.seed = (uint32_t) r.nextInt (1000000) + 1;
         return s;
     }
@@ -1585,6 +1616,52 @@ private:
         });
     }
 
+    // the M (mute) and S (solo) boxes at the left of each lane in the notes picture
+    juce::Rectangle<float> laneButton (int lane, int count, bool solo) const
+    {
+        const auto area = rollNoteArea();
+        const float laneH = (float) area.getHeight() / (float) juce::jmax (1, count);
+        const float sz = juce::jlimit (8.0f, 15.0f, laneH - 2.0f);
+        const float x = (float) (rollRect.getX() + 8) + (solo ? sz + 3.0f : 0.0f);
+        return { x, (float) area.getY() + laneH * (float) lane + 0.5f * (laneH - sz), sz, sz };
+    }
+    // 1 = mute, 2 = solo (note = the lane's), 0 = neither
+    int laneButtonAt (juce::Point<int> p, int& note) const
+    {
+        if (current == nullptr) return 0;
+        const auto notes = rollNotes();
+        for (int i = 0; i < (int) notes.size(); ++i)
+            for (int k = 1; k <= 2; ++k)
+                if (laneButton (i, (int) notes.size(), k == 2).expanded (1.0f).contains (p.toFloat()))
+                {
+                    note = notes[(size_t) i];
+                    return k;
+                }
+        return 0;
+    }
+    // the groove file as dragged out: only the lanes you hear (a copy without muted / not soloed notes)
+    juce::File heardOnly (const juce::File& f) const
+    {
+        if ((proc.laneMute.empty() && proc.laneSolo.empty()) || ! f.existsAsFile()) return f;
+        juce::MidiFile in;
+        if (juce::FileInputStream st (f); ! st.openedOk() || ! in.readFrom (st)) return f;
+        juce::MidiFile out;
+        out.setTicksPerQuarterNote (in.getTimeFormat() > 0 ? in.getTimeFormat() : 480);
+        for (int t = 0; t < in.getNumTracks(); ++t)
+        {
+            juce::MidiMessageSequence seq;
+            for (const auto* ev : *in.getTrack (t))
+                if (! (ev->message.isNoteOnOrOff() && ! proc.laneHeard (ev->message.getNoteNumber())))
+                    seq.addEvent (ev->message);
+            out.addTrack (seq);
+        }
+        auto dest = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("PercForge").getChildFile (f.getFileName());
+        dest.getParentDirectory().createDirectory();
+        dest.deleteFile();
+        if (juce::FileOutputStream os (dest); os.openedOk()) { out.writeTo (os); os.flush(); return dest; }
+        return f;
+    }
+
     juce::Rectangle<int> rollLanes() const
     {
         auto r = rollRect.reduced (8);
@@ -1647,8 +1724,20 @@ private:
                     name = proc.getPadName (pad);
                     break;
                 }
-            g.setColour (Colours::dimText);
-            g.drawText (name, labels.getX(), (int) y, labelW - 6, (int) laneH, juce::Justification::centredRight, true);
+            const bool heard = proc.laneHeard (notes[i]);
+            g.setColour (heard ? Colours::dimText : Colours::dimText.withAlpha (0.4f));
+            const int boxes = (int) (2.0f * laneButton ((int) i, (int) notes.size(), false).getWidth()) + 8;
+            g.drawText (name, labels.getX() + boxes, (int) y, labelW - 6 - boxes, (int) laneH, juce::Justification::centredRight, true);
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto b = laneButton ((int) i, (int) notes.size(), k == 1);
+                const bool lit = k == 0 ? proc.laneMute.count (notes[i]) > 0 : proc.laneSolo.count (notes[i]) > 0;
+                g.setColour (lit ? (k == 0 ? Colours::blood : Colours::accent2) : Colours::text.withAlpha (0.08f));
+                g.fillRoundedRectangle (b, 2.0f);
+                g.setColour (lit ? Colours::lcd : Colours::dimText);
+                g.setFont (juce::FontOptions (juce::jmin (10.0f, b.getHeight() - 2.0f), juce::Font::bold));
+                g.drawText (k == 0 ? "M" : "S", b, juce::Justification::centred, false);
+            }
         }
         // bars and beats
         const double barSec = current->length / current->bars;
@@ -1693,7 +1782,7 @@ private:
             const auto lane = (size_t) (std::find (notes.begin(), notes.end(), e.note) - notes.begin());
             const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (e.time / current->length);
             const float y = (float) lanes.getY() + laneH * (float) lane;
-            g.setColour (Colours::accent2.withAlpha (0.35f + 0.65f * e.velocity));
+            g.setColour (proc.laneHeard (e.note) ? Colours::accent2.withAlpha (0.35f + 0.65f * e.velocity) : Colours::dimText.withAlpha (0.25f));
             g.fillRect (x, y + laneH * 0.15f, juce::jmax (2.0f, (float) lanes.getWidth() / 400.0f), laneH * 0.7f);
         }
         // feet: how each kick is played (FootTech.h). A coloured line under swivel / heel-toe slide / heel down strokes,
@@ -1828,7 +1917,7 @@ private:
     std::unique_ptr<JamView> jamView;
     std::vector<int> extraLanes;   // empty lanes added to the notes picture (to click hits into)
     bool gridClick = false;
-    static constexpr int kJamHeight = 226;
+    static constexpr int kJamHeight = 258;
     juce::ComboBox styleBox, barsBox, fillBox, fillLenBox, cymBox, feelBox, sameBox, varyBox, partBox, stopsBox;
     juce::ToggleButton liveButton { "Live drummer" };
     juce::ToggleButton dynamicsButton { "Part dynamics" }, perDrum { "Drag: one track per drum" };

@@ -60,6 +60,36 @@ inline std::vector<int> stylesFor (const Reading& r, int liked, int generatorSty
     return out;
 }
 
+// the time signatures you can be counted in to (the jam's own list: append only, the index is a user setting)
+struct Meter { const char* name; int num, den, quarterTatums, barTatums; bool triplet; const char* groups; };
+inline const std::vector<Meter>& meters()
+{
+    static const std::vector<Meter> m {
+        { "4/4", 4, 4, 2, 8, false, nullptr },
+        { "4/4 shuffle / triplets", 4, 4, 3, 12, true, nullptr },
+        { "3/4", 3, 4, 2, 6, false, nullptr },
+        { "6/8", 6, 8, 2, 6, false, nullptr },
+        { "5/4", 5, 4, 2, 10, false, nullptr },
+        { "7/8 (2+2+3)", 7, 8, 2, 7, false, "223" },
+        { "7/8 (3+2+2)", 7, 8, 2, 7, false, "322" },
+        { "9/8 (2+2+2+3)", 9, 8, 2, 9, false, "2223" },
+    };
+    return m;
+}
+// a meter and tempo as if heard
+inline Reading readingFor (int meter, double bpm)
+{
+    const auto& m = meters()[(size_t) std::clamp (meter, 0, (int) meters().size() - 1)];
+    Reading r;
+    r.heard = true;
+    r.num = m.num; r.den = m.den; r.groups = m.groups; r.triplet = m.triplet;
+    r.quarterTatums = m.quarterTatums; r.barTatums = m.barTatums;
+    r.tatumHops = 60.0 / std::clamp (bpm, 30.0, 300.0) / kHopSeconds / m.quarterTatums;
+    r.confidence = 3.0f;
+    r.busy = 2.0f;
+    return r;
+}
+
 class Session
 {
 public:
@@ -69,13 +99,21 @@ public:
     std::atomic<bool> listening { false };   // the audio thread feeds the ear while on
 
     // options (message thread)
+    // how it starts: counted in (your tempo and time signature, set before; you play the first bars alone, then the
+    // drums join with what you played) or by ear (it works out tempo and time signature from your playing)
+    bool countIn = true;
+    double countBpm = 120.0;
+    int meter = 0;                           // index into meters()
+    int aloneBars = 2;                       // bars you play alone after the count-in (0 = the drums start at once)
+    bool click = true;                       // a soft hi-hat on the beats while you play alone
+    int stopBars = 2;                        // bars without a note before the drums stop (0 = never)
     bool kickOnAccents = true, followBusy = true, live = true;
     double earlyMs = 12.0;                   // the drums ahead of what they hear (your round-trip latency)
     int generatorStyle = 0;                  // used when it fits what you play
     std::map<std::string, int> liked;        // meter -> the style kept for it
 
     // what the UI shows
-    enum class Shown { off, listening, comingIn, playing, paused };
+    enum class Shown { off, listening, comingIn, playing, paused, counting, alone };
     Shown shown = Shown::off;
     Reading heard;                           // what it hears (heard.heard = a steady pulse)
     // what comes in, for the meter and the help line: set by the audio thread / each tick
@@ -102,12 +140,27 @@ public:
             notesHeard = 0;
             drive.stopNow.store (false);
             drive.startSeq.store (nullptr);
+            drive.countStart.store (-1.0);
+            queued.reset();
+            if (countIn)
+            {
+                // the tempo and bar are yours: count in now, then you play alone, then the drums join
+                heard = readingFor (meter, countBpm);
+                const auto fits = stylesFor (heard, likedFor (heard), generatorStyle);
+                style = fits.front();
+                current = makeIntro (heard);
+                drive.countQuarter.store (60.0 / heard.bpm() * ear.sampleRate());
+                drive.countBarQuarters.store (heard.barQuarters());
+                drive.countSeq.store (current.get());
+                shown = Shown::counting;
+            }
         }
         else
         {
             conductor.listen (false);
             // the audio thread only runs the drive while listening, so stop the drums here (not via the drive)
             drive.startSeq.store (nullptr);
+            drive.countSeq.store (nullptr);
             drive.stopNow.store (true);
             if (drive.running.load() || player.nowPlaying() == current.get()) player.stop();
             player.queue (nullptr);
@@ -137,6 +190,8 @@ public:
                 if (h.on[(size_t) i] > thr && thr > 0.5f && h.on[(size_t) i] > h.on[(size_t) i - 1] && h.on[(size_t) i] >= h.on[(size_t) i + 1]) ++notesHeard;
             if (++guessTick % 5 == 0) guess = analyse (h, conductor.tempo);   // a guess for the screen, a few times a second
         }
+        if (countIn) { tickCounted (player, h); return; }
+        conductor.stopBars = stopBars;
         const auto st = conductor.step (h);
         if (conductor.now.heard) heard = conductor.now;
         else if (! st.start && shown == Shown::listening) heard = {};
@@ -158,23 +213,17 @@ public:
             shown = Shown::comingIn;
         }
         else if (shown == Shown::comingIn || shown == Shown::playing)
-        {
-            const auto* now = player.nowPlaying();
-            if (current != nullptr && now == current.get()) shown = Shown::playing;
-            if (queued != nullptr && now == queued.get())
-            {
-                current = queued;        // the next pass has started
-                set = queuedSet;
-                queued.reset();
-            }
-            // the next pass waits in the player (new variation, your latest accents and busyness)
-            if (shown == Shown::playing && queued == nullptr && now == current.get())
-            {
-                queuedSet = passFor (heard, set.seed * 1103515245u + 12345u);
-                queued = make (queuedSet, heard.bpm());
-                player.queue (queued.get());
-            }
-        }
+            nextPasses (player);
+    }
+
+    // where the counted-in jam is: the count-in bar, then your bars alone, then the drums (passes like by ear)
+    int barsIn (double& barPos) const
+    {
+        Grid g;
+        if (drive.countStart.load() < 0.0 || ! drive.grid.read (g) || ! g.valid()) { barPos = 0.0; return -1; }
+        const double bars = ((double) ear.total.load() - g.downbeat) / (g.quarter * g.barQuarters);
+        barPos = bars - std::floor (bars);
+        return (int) std::floor (bars);
     }
 
     // "Something else": the next style for this meter and a new variation, from the next 1
@@ -207,6 +256,126 @@ public:
 
 private:
     int guessTick = 0;
+    double pausedAtHop = 0.0;
+
+    void nextPasses (perc::GroovePlayer& player)
+    {
+        const auto* now = player.nowPlaying();
+        if (current != nullptr && now == current.get()) shown = Shown::playing;
+        if (queued != nullptr && now == queued.get())
+        {
+            current = queued;        // the next pass has started
+            set = queuedSet;
+            queued.reset();
+        }
+        // the next pass waits in the player (new variation, your latest accents and busyness)
+        if (shown == Shown::playing && queued == nullptr && now == current.get())
+        {
+            if (countIn) feelFromLastBars (2);
+            queuedSet = passFor (heard, set.seed * 1103515245u + 12345u);
+            queued = make (queuedSet, heard.bpm());
+            player.queue (queued.get());
+        }
+    }
+
+    // counted in: your accents and busyness from the last `bars` bars, on the grid you were counted in to
+    void feelFromLastBars (double bars, double toSample = -1.0)
+    {
+        Grid g;
+        if (! drive.grid.read (g) || ! g.valid()) return;
+        const double to = toSample >= 0.0 ? toSample : (double) ear.total.load();
+        const double from = std::max (g.downbeat, to - bars * g.quarter * g.barQuarters);
+        const auto f = feelOnGrid (read (ear), ear.hopSize(), g.quarter, g.downbeat, g.barQuarters, from, to,
+                                   heard.triplet ? 1.0 / 3.0 : 0.25);
+        if (f.notes < 2) return;   // nothing played: keep what it had
+        heard.accents = f.accents;
+        heard.busy = f.busy;
+    }
+
+    void tickCounted (perc::GroovePlayer& player, const Heard& h)
+    {
+        double pos = 0.0;
+        const int bar = barsIn (pos);
+        if (bar < 0) return;   // the audio thread hasn't started the count yet
+        Grid g;
+        drive.grid.read (g);
+        const double barSamples = g.quarter * g.barQuarters;
+        const double sr = ear.sampleRate();
+        if (shown == Shown::counting || shown == Shown::alone)
+        {
+            shown = bar < 1 ? Shown::counting : Shown::alone;
+            // just before your bars end: what you played becomes the first pass, queued to start on the next 1
+            const double end = g.downbeat + (1 + aloneBars) * barSamples;
+            if (queued == nullptr && (double) ear.total.load() >= end - 0.2 * sr)
+            {
+                feelFromLastBars (std::max (1, aloneBars));
+                queuedSet = passFor (heard, set.seed * 2654435761u + 1013904223u);
+                queued = make (queuedSet, heard.bpm());
+                player.queue (queued.get());
+            }
+            if (queued != nullptr && player.nowPlaying() == queued.get())
+            {
+                current = queued;
+                set = queuedSet;
+                queued.reset();
+                shown = Shown::playing;
+            }
+            return;
+        }
+        const double barHops = barSamples / ear.hopSize();
+        if (shown == Shown::playing && stopBars > 0
+            && noNotesFor (h, (int) std::max (100.0, stopBars * barHops)) && silentFor (h, 50))
+        {
+            drive.stopNow.store (true);
+            player.queue (nullptr);
+            queued.reset();
+            shown = Shown::paused;
+            pausedAtHop = (double) (h.first + h.size());
+            return;
+        }
+        if (shown == Shown::paused)
+        {
+            // you start again: that first note is a 1 (same tempo); the drums join on the next one
+            const double note = lastNoteHop (h, 60);
+            if (note > pausedAtHop)
+            {
+                Grid ng = g;
+                ng.downbeat = ear.hopCentre (note - 0.5);
+                drive.grid.write (ng);
+                startNew (heard);
+                shown = Shown::comingIn;
+            }
+            return;
+        }
+        nextPasses (player);
+    }
+
+    // the count-in bar (sticks on the beats), then your bars alone (a soft hi-hat on the beats, or nothing)
+    std::shared_ptr<perc::GrooveSeq> makeIntro (const Reading& r)
+    {
+        beatgen::Settings s;
+        s.style = style;
+        s.part = beatgen::kCountIn;
+        s.bars = 1;
+        s.live = false;
+        s.crashStart = false;
+        s.fillEvery = 0;
+        const double spb = 60.0 / std::max (30.0, r.bpm());
+        const double barQ = beatgen::barQuarters (beatgen::styleOf (style));
+        auto seq = std::make_shared<perc::GrooveSeq>();
+        const auto sticks = beatgen::generate (s);
+        for (const auto& hit : sticks) seq->events.push_back ({ hit.beat * spb, hit.note, hit.vel, nullptr });
+        for (int b = 1; b <= aloneBars && click; ++b)
+            for (const auto& hit : sticks)
+                seq->events.push_back ({ (b * barQ + hit.beat) * spb, beatgen::kHat, hit.vel * 0.45f, nullptr });
+        seq->bpm = std::max (30.0, r.bpm());
+        for (int b = 0; b <= 1 + aloneBars; ++b) seq->barStarts.push_back (b * barQ * spb);
+        seq->bars = 1 + aloneBars;
+        seq->length = seq->barStarts.back();
+        alive.push_back (seq);
+        while (alive.size() > 8) alive.pop_front();
+        return seq;
+    }
     std::shared_ptr<perc::GrooveSeq> queued;
     beatgen::Settings queuedSet;
     std::deque<std::shared_ptr<perc::GrooveSeq>> alive;   // the last few, so the audio thread never holds a freed one

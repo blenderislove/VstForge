@@ -21,6 +21,51 @@ public:
         listenButton.onClick = [this] { proc.jam.setListening (listenButton.getToggleState(), proc.groovePlayer); refresh(); };
         addAndMakeVisible (listenButton);
 
+        // how it starts: counted in at your tempo (the default: nothing to guess), or by ear
+        ses.countIn = settings.getBoolValue ("jamCount", true);
+        ses.countBpm = settings.getDoubleValue ("jamBpm", proc.hostBpm.load() > 0.0 ? proc.hostBpm.load() : 120.0);
+        ses.meter = juce::jlimit (0, (int) jam::meters().size() - 1, settings.getIntValue ("jamMeter", 0));
+        ses.aloneBars = settings.getIntValue ("jamAlone", 2);
+        ses.click = settings.getBoolValue ("jamClick", true);
+        ses.stopBars = settings.getIntValue ("jamStop", 2);
+        auto combo = [this] (juce::ComboBox& b, const juce::StringArray& items, const char* tip)
+        {
+            for (int i = 0; i < items.size(); ++i) b.addItem (items[i], i + 1);
+            b.setTooltip (tip);
+            addAndMakeVisible (b);
+        };
+        combo (startBox, { "Count me in", "Find my tempo by ear" },
+               "Count me in: you set the tempo and time signature, it counts a bar in, you play alone, then the drums join with what you played. "
+               "By ear: just play; it works out the tempo and time signature (needs a few steady bars)");
+        startBox.setSelectedItemIndex (ses.countIn ? 0 : 1, juce::dontSendNotification);
+        startBox.onChange = [this] { proc.jam.countIn = startBox.getSelectedItemIndex() == 0; saveOptions(); resized(); refresh(); };
+        juce::StringArray meterNames;
+        for (const auto& m : jam::meters()) meterNames.add (m.name);
+        combo (meterBox, meterNames, "The time signature you will play in");
+        meterBox.setSelectedItemIndex (ses.meter, juce::dontSendNotification);
+        meterBox.onChange = [this] { proc.jam.meter = meterBox.getSelectedItemIndex(); saveOptions(); refresh(); };
+        combo (aloneBox, { "Drums at once", "1 bar alone", "2 bars alone", "4 bars alone" },
+               "After the count-in: how long you play alone first. The drums listen to those bars (your accents, how busy) and come in after them");
+        aloneBox.setSelectedItemIndex (ses.aloneBars <= 0 ? 0 : ses.aloneBars == 1 ? 1 : ses.aloneBars == 2 ? 2 : 3, juce::dontSendNotification);
+        aloneBox.onChange = [this] { static const int n[] { 0, 1, 2, 4 }; proc.jam.aloneBars = n[juce::jlimit (0, 3, aloneBox.getSelectedItemIndex())]; saveOptions(); refresh(); };
+        combo (stopBox, { "Stop 1 bar after I stop", "Stop 2 bars after I stop", "Stop 4 bars after I stop", "Never stop by itself" },
+               "How long you must stay silent before the drums stop. Rests inside a riff and chords left ringing don't count");
+        stopBox.setSelectedItemIndex (ses.stopBars == 1 ? 0 : ses.stopBars == 2 ? 1 : ses.stopBars >= 4 ? 2 : 3, juce::dontSendNotification);
+        stopBox.onChange = [this] { static const int n[] { 1, 2, 4, 0 }; proc.jam.stopBars = n[juce::jlimit (0, 3, stopBox.getSelectedItemIndex())]; saveOptions(); };
+        bpmSlider.setRange (40.0, 260.0, 1.0);
+        bpmSlider.setValue (ses.countBpm, juce::dontSendNotification);
+        bpmSlider.setTextValueSuffix (" BPM");
+        bpmSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+        bpmSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 66, 20);
+        bpmSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        bpmSlider.setTooltip ("The tempo you will play at (quarter notes). Double-click a number to type it");
+        bpmSlider.onValueChange = [this] { proc.jam.countBpm = bpmSlider.getValue(); saveOptions(); refresh(); };
+        addAndMakeVisible (bpmSlider);
+        songTempo.getProperties().set ("noLed", true);
+        songTempo.setTooltip ("Use the song's tempo from the DAW");
+        songTempo.onClick = [this] { if (proc.hostBpm.load() > 0.0) bpmSlider.setValue (std::round (proc.hostBpm.load())); };
+        addAndMakeVisible (songTempo);
+
         ses.kickOnAccents = settings.getBoolValue ("jamKick", true);
         ses.followBusy = settings.getBoolValue ("jamBusy", true);
         ses.live = settings.getBoolValue ("jamLive", true);
@@ -34,6 +79,8 @@ public:
             b.onClick = [this, &b, set] { set (b.getToggleState()); saveOptions(); };
             addAndMakeVisible (b);
         };
+        toggle (clickButton, ses.click, "A soft hi-hat on the beats while you play your bars alone (off: silence after the count-in)",
+                [this] (bool on) { proc.jam.click = on; });
         toggle (kickButton, ses.kickOnAccents, "The kick drum plays where you accent (strong strums, chugs), always with the 1",
                 [this] (bool on) { proc.jam.kickOnAccents = on; });
         toggle (busyButton, ses.followBusy, "Play more notes and the drums get busier (more variation, ghost notes); play less and they calm down",
@@ -119,8 +166,13 @@ public:
             using S = jam::Session::Shown;
             const auto sh = proc.jam.shown;
             const bool heardBeat = proc.jam.heard.heard;
-            const int at = sh == S::off ? 0 : sh == S::playing ? 4 : sh == S::comingIn ? 3 : heardBeat ? 2 : 1;
-            const char* steps[] { "1  Listen", "2  Hear a steady beat", "3  Come in on your 1", "4  Play along" };
+            const bool counted = proc.jam.countIn;
+            const int at = sh == S::off ? 0 : sh == S::playing ? 4 : sh == S::comingIn ? 3
+                         : counted ? (sh == S::counting ? 1 : 2) : heardBeat ? 2 : 1;
+            const juce::String alone = proc.jam.aloneBars > 0 ? "2  You play " + juce::String (proc.jam.aloneBars) + (proc.jam.aloneBars == 1 ? " bar" : " bars")
+                                                              : juce::String ("2  You start");
+            const juce::String steps[] { counted ? "1  Count-in" : "1  Listen", counted ? alone : "2  Hear a steady beat",
+                                         counted ? "3  Drums join" : "3  Come in on your 1", "4  Play along" };
             auto row = stepsRect;
             const int w = row.getWidth() / 4;
             for (int i = 0; i < 4; ++i)
@@ -137,17 +189,18 @@ public:
             {
                 g.setColour (Colours::accent);
                 g.setFont (juce::FontOptions (11.0f));
-                g.drawText ("paused: play again and it comes back in", stepsRect.translated (0, 15).withHeight (12), juce::Justification::centredRight, false);
+                g.drawText (proc.jam.countIn ? "paused: play again (your first note = the 1) and they join a bar later"
+                                             : "paused: play again and it comes back in", stepsRect.translated (0, 15).withHeight (12), juce::Justification::centredRight, false);
             }
         }
         g.setColour (Colours::dimText);
         g.setFont (juce::FontOptions (11.0f));
         g.drawText ("Drums early by", earlyLabel, juce::Justification::centredRight, false);
+        if (proc.jam.countIn) g.drawText ("Tempo", bpmLabel, juce::Justification::centredRight, false);
         g.drawText ("KEPT", keptLabel, juce::Justification::centredLeft, false);
         g.drawFittedText ("Your guitar goes into PercForge's input: in REAPER, a send from the guitar track to the PercForge track "
-                          "(Route button > Add new send, channels 1/2), the guitar track armed with monitoring on. While listening, the "
-                          "Trigger lanes are off. "
-                          "Works with any steady playing: 4/4, shuffles, 3/4, 6/8, 5/4, 7/8, 9/8.",
+                          "(Route button > Add new send), the guitar track armed with monitoring on. To keep the guitar out of the drum "
+                          "track, send it to channels 3/4 and set PercForge's input pins to 3/4. While jamming, the Trigger lanes are off.",
                           helpRect, juce::Justification::topLeft, 2);
     }
 
@@ -163,11 +216,33 @@ public:
         r.removeFromTop (6);
         stepsRect = r.removeFromTop (22);
         r.removeFromTop (6);
+        const bool counted = proc.jam.countIn;
+        auto setup = r.removeFromTop (26);
+        startBox.setBounds (setup.removeFromLeft (170).reduced (0, 1));
+        setup.removeFromLeft (8);
+        stopBox.setBounds (setup.removeFromRight (200).reduced (0, 1));
+        setup.removeFromRight (8);
+        bpmLabel = setup.removeFromLeft (46);
+        setup.removeFromLeft (4);
+        bpmSlider.setBounds (setup.removeFromLeft (200));
+        songTempo.setBounds (setup.removeFromLeft (90).reduced (0, 1));
+        setup.removeFromLeft (8);
+        meterBox.setBounds (setup.reduced (0, 1));
+        for (juce::Component* c : { (juce::Component*) &bpmSlider, (juce::Component*) &songTempo, (juce::Component*) &meterBox,
+                                    (juce::Component*) &aloneBox, (juce::Component*) &clickButton })
+            c->setVisible (counted);
+        r.removeFromTop (6);
         auto opts = r.removeFromTop (26);
-        kickButton.setBounds (opts.removeFromLeft (170));
-        busyButton.setBounds (opts.removeFromLeft (220));
-        liveButton.setBounds (opts.removeFromLeft (120));
-        earlyLabel = opts.removeFromLeft (100);
+        if (counted)
+        {
+            aloneBox.setBounds (opts.removeFromLeft (130).reduced (0, 1));
+            opts.removeFromLeft (6);
+            clickButton.setBounds (opts.removeFromLeft (70));
+        }
+        kickButton.setBounds (opts.removeFromLeft (140));
+        busyButton.setBounds (opts.removeFromLeft (130));
+        liveButton.setBounds (opts.removeFromLeft (64));
+        earlyLabel = opts.removeFromLeft (96);
         opts.removeFromLeft (6);
         early.setBounds (opts.removeFromLeft (juce::jmin (260, opts.getWidth())));
         r.removeFromTop (8);
@@ -197,7 +272,9 @@ private:
         switch (proc.jam.shown)
         {
             case S::playing:  return Colours::accent2;
-            case S::comingIn: return Colours::body;
+            case S::comingIn:
+            case S::counting:
+            case S::alone:    return Colours::body;
             case S::paused:   return Colours::accent;
             case S::off:
             case S::listening:
@@ -211,13 +288,37 @@ private:
         auto& ses = proc.jam;
         const bool on = ses.listening.load();
         if (listenButton.getToggleState() != on) listenButton.setToggleState (on, juce::dontSendNotification);
-        listenButton.setButtonText (on ? "LISTENING" : "LISTEN");
+        listenButton.setButtonText (ses.countIn ? (on ? "STOP" : "COUNT ME IN") : (on ? "LISTENING" : "LISTEN"));
+        for (juce::Component* c : { (juce::Component*) &startBox, (juce::Component*) &bpmSlider, (juce::Component*) &songTempo,
+                                    (juce::Component*) &meterBox, (juce::Component*) &aloneBox })
+            c->setEnabled (! on);   // they take effect at the next start
+        songTempo.setEnabled (! on && proc.hostBpm.load() > 0.0);
         juce::String h, d;
         const auto& r = ses.heard;
         const juce::String what = r.heard ? juce::String (jam::meterText (r)) + ", " + juce::String (r.bpm(), 1) + " BPM" : juce::String();
+        const auto& mt = jam::meters()[(size_t) juce::jlimit (0, (int) jam::meters().size() - 1, ses.meter)];
+        double barPos = 0.0;
+        const int barNow = ses.barsIn (barPos);
         switch (ses.shown)
         {
-            case S::off:       h = "Switch Listen on and play"; d = "The drummer joins you on the 1 after a couple of bars"; break;
+            case S::off:
+                if (ses.countIn)
+                {
+                    h = "Press Count me in: " + juce::String (mt.name) + " at " + juce::String (juce::roundToInt (ses.countBpm)) + " BPM";
+                    d = ses.aloneBars > 0 ? "A bar of count-in, then you play " + juce::String (ses.aloneBars) + (ses.aloneBars == 1 ? " bar" : " bars")
+                                              + " alone, then the drums join with what you played"
+                                          : juce::String ("A bar of count-in, then the drums start with you");
+                }
+                else { h = "Switch Listen on and play"; d = "The drummer joins you on the 1 after a couple of bars"; }
+                break;
+            case S::counting:
+                h = "Count-in: " + juce::String (juce::jlimit (1, mt.num, (int) (barPos * mt.num) + 1));
+                d = "Start playing on the next 1";
+                break;
+            case S::alone:
+                h = "Your turn: bar " + juce::String (juce::jlimit (1, juce::jmax (1, ses.aloneBars), barNow)) + " of " + juce::String (ses.aloneBars);
+                d = "Play your riff: the drums listen and join on the 1 after these bars";
+                break;
             case S::listening:
                 if (ses.noInput.load())
                 {
@@ -247,7 +348,9 @@ private:
             case S::playing:   h = "Playing along: " + what;
                                d = juce::String (ses.styleName()) + (ses.kickOnAccents && ! ses.set.kickBeats.empty() ? ", kick on your accents" : "")
                                  + (ses.followBusy ? ", " + juce::String (juce::roundToInt (ses.set.variation * 100.0f)) + " % busy" : juce::String()); break;
-            case S::paused:    h = "You stopped: waiting for you"; d = "Start again and it comes back in" + (r.heard ? " (" + what + ")" : juce::String()); break;
+            case S::paused:    h = "You stopped: waiting for you";
+                               d = ses.countIn ? juce::String ("Start again: your first note is the 1, the drums join on the next one")
+                                               : "Start again and it comes back in" + (r.heard ? " (" + what + ")" : juce::String()); break;
         }
         keepButton.setEnabled (ses.shown == S::playing);
         otherButton.setEnabled (ses.shown == S::playing || ses.shown == S::comingIn);
@@ -328,6 +431,12 @@ private:
         settings.setValue ("jamBusy", proc.jam.followBusy);
         settings.setValue ("jamLive", proc.jam.live);
         settings.setValue ("jamEarly", proc.jam.earlyMs);
+        settings.setValue ("jamCount", proc.jam.countIn);
+        settings.setValue ("jamBpm", proc.jam.countBpm);
+        settings.setValue ("jamMeter", proc.jam.meter);
+        settings.setValue ("jamAlone", proc.jam.aloneBars);
+        settings.setValue ("jamClick", proc.jam.click);
+        settings.setValue ("jamStop", proc.jam.stopBars);
         settings.saveIfNeeded();
     }
 
@@ -335,11 +444,14 @@ private:
     juce::PropertiesFile& settings;
     std::vector<jam::Kept> kept;
     juce::TextButton listenButton { "LISTEN" };
-    juce::ToggleButton kickButton { "Kick on my accents" }, busyButton { "Busier when I play busier" }, liveButton { "Live drummer" };
+    juce::ToggleButton kickButton { "Kick on accents" }, busyButton { "Busier with me" }, liveButton { "Live" }, clickButton { "Click" };
+    juce::ComboBox startBox, meterBox, aloneBox, stopBox;
+    juce::Slider bpmSlider;
+    juce::TextButton songTempo { "Song tempo" };
     juce::Slider early;
     juce::TextButton keepButton { "Keep this" }, otherButton { "Something else" }, openButton { "Open in beat generator" },
         addButton { "Add to song" }, removeButton { "Remove" };
     juce::ComboBox keptBox;
-    juce::Rectangle<int> statusRect, meterRect, stepsRect, earlyLabel, keptLabel, helpRect;
+    juce::Rectangle<int> statusRect, meterRect, stepsRect, earlyLabel, keptLabel, helpRect, bpmLabel;
     juce::String headline, detail;
 };
