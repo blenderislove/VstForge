@@ -11,7 +11,7 @@
 // Pads with no part in the model (and the pedals: 5 hi-hat pedal, 20 foot splash, 29 kick 2) are small buttons
 // along the bottom; adding a part with one of those names to the model replaces its button.
 // Hitting nearer the middle of a drum or cymbal plays harder, like a real head.
-// Left-click plays. Drag on empty space, or drag with the right or middle button, turns the kit; the wheel zooms;
+// Left-click plays. Drag on empty space turns the kit, right / middle / shift drag moves it, the wheel comes closer;
 // double-click on empty space goes back to the starting view. A right-click without dragging plays the right-click
 // sound (the crash chokes).
 // The kit is rendered into an image (again when the size or the view changes); hits, selection, hover and names
@@ -122,6 +122,13 @@ public:
             setMulticam (multicamButton.getToggleState());
             if (onViewChanged) onViewChanged();
         });
+        // the camera: yours (drag / pan / zoom), or one that moves by itself
+        camButton.setColour (juce::TextButton::buttonOnColourId, teal);
+        camButton.setTooltip ("The camera: yours (drag = turn, right-drag or shift-drag = move, wheel = closer / further, "
+                              "double-click = back), or one that moves by itself: round the kit, on the face, far away, or a director "
+                              "who cuts to the action");
+        camButton.onClick = [this] { cameraMenu(); };
+        addAndMakeVisible (camButton);
         // what is drawn over the kit: the names, and the highlights (hits light up, the chosen drum is outlined)
         toggle (namesButton, "Write the name of each drum and cymbal on the kit", [this]
         {
@@ -151,6 +158,7 @@ public:
                 hit = true;
             }
         if (showDrummer) drummer.strike (pad, velocity, now());
+        if (camMode != CamMode::free) heardStrike (pad, velocity);
         if ((hit || showDrummer) && ! isTimerRunning()) startTimerHz (60);
     }
     void setHatPedal (float v) { drummer.setHatPedal (v); }
@@ -182,6 +190,19 @@ public:
         showHits = hits;
         repaint();
     }
+    // the camera: 0 = yours, 1 = round the kit, 2 = the face, 3 = far, 4 = the director (cuts to the action)
+    int cameraMode() const { return (int) camMode; }
+    bool cameraShakes() const { return shakeOn; }
+    void setCamera (int mode, bool shakeOnHits)
+    {
+        shakeOn = shakeOnHits;
+        camMode = (CamMode) juce::jlimit (0, 4, mode);
+        camButton.setToggleState (camMode != CamMode::free, juce::dontSendNotification);
+        camT = now();
+        shotStart = -10.0;
+        if (camMode != CamMode::free && ! multicam) startTimerHz (60);
+        else { views[0].cache = {}; repaint(); }   // a sharp picture again
+    }
     bool isMulticam() const { return multicam; }
     void setMulticam (bool on)
     {
@@ -191,6 +212,7 @@ public:
         views.clear();
         views.resize (on ? shots.size() : 1);
         resized();
+        if (! on && camMode != CamMode::free) startTimerHz (60);   // the moving camera goes on
         repaint();
     }
 
@@ -213,7 +235,7 @@ public:
         for (auto& f : flashLevel)
             if (f > 0.0f) { f = juce::jmax (0.0f, f - 0.12f); any = true; }
         for (auto& v : views)
-            if (! dragging && v.cacheDraft) { v.cache = {}; any = true; }
+            if (! drafting() && v.cacheDraft) { v.cache = {}; any = true; }
         if (! sayArea.isEmpty() && now() - sayStart < kSayFor + 0.1) repaint (sayArea.getSmallestIntegerContainer().expanded (4));
         if (any) repaint();
     }
@@ -271,11 +293,14 @@ public:
         multicamButton.setBounds (drummerButton.getBounds().translated (0, 26));
         namesButton.setBounds (multicamButton.getBounds().translated (0, 26));
         hitsButton.setBounds (namesButton.getBounds().translated (0, 26));
+        camButton.setBounds (hitsButton.getBounds().translated (0, 26));
         playButton.setBounds (kitArea.getX() + 4, kitArea.getY() + 4, 96, 26);
         // the starting view framed in the kit area; turning and zooming keep this scale and centre
-        perc3d::Camera c = defaultCamera();
-        c.fit (mesh(), (float) kitArea.getWidth(), (float) kitArea.getHeight());
-        baseF = c.f; baseCx = c.cx; baseCy = c.cy;
+        const bool wasHome = ! camInit || sameState (mine, home);
+        home = homeState();
+        if (wasHome) mine = home;
+        if (! camInit) { camNow = home; camInit = true; }
+        if (camMode == CamMode::free) camNow = mine;
         if (multicam)
         {
             // 2 x 2 close-ups, their cameras in this component's pixels
@@ -313,7 +338,7 @@ public:
             dragOrbit = kitArea.contains (e.position.toInt());   // empty space: turn the kit
             return;
         }
-        dragOrbit = true;   // right / middle: turn on drag, play on release (the close-ups don't turn)
+        dragOrbit = true;   // right / middle: move on drag, play on release (the close-ups don't move)
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
@@ -322,9 +347,20 @@ public:
         moved = true;
         if (multicam) return;
         dragging = true;
+        takeCamera();
         const auto d = e.position - lastDrag (e);
-        yaw -= d.x * 0.008f;
-        pitch = juce::jlimit (0.05f, 1.45f, pitch + d.y * 0.006f);
+        if (e.mods.isRightButtonDown() || e.mods.isMiddleButtonDown() || e.mods.isShiftDown())
+        {
+            // move: the point under the mouse follows it
+            const float k = mine.dist / juce::jmax (1.0f, mine.f);
+            mine.target = mine.target - cam.right * (d.x * k) + cam.up * (d.y * k);
+        }
+        else
+        {
+            mine.yaw -= d.x * 0.008f;
+            mine.pitch = juce::jlimit (-0.25f, 1.5f, mine.pitch + d.y * 0.006f);
+        }
+        camNow = mine;
         updateCamera();
         views[0].cache = {};
         repaint();
@@ -341,7 +377,9 @@ public:
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         if (multicam || pickAt (e.position, false).pad >= 0) return;
-        yaw = kYaw; pitch = kPitch; zoom = 1.0f;
+        takeCamera();
+        mine = home;
+        camNow = mine;
         updateCamera();
         views[0].cache = {};
         repaint();
@@ -349,7 +387,10 @@ public:
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
     {
         if (multicam) return;
-        zoom = juce::jlimit (0.6f, 2.5f, zoom * std::exp (w.deltaY * 0.6f));
+        takeCamera();
+        // closer / further (the camera moves, so the face can fill the view)
+        mine.dist = juce::jlimit (home.dist * 0.06f, home.dist * 3.0f, mine.dist * std::exp (-w.deltaY * 0.6f));
+        camNow = mine;
         updateCamera();
         views[0].cache = {};
         repaint();
@@ -410,13 +451,27 @@ private:
     juce::TextButton multicamButton { "Multicam" }, playButton { "Play groove" }, namesButton { "Names" }, hitsButton { "Highlights" };
     bool showNames = true, showHits = true;
 
-    float yaw = kYaw, pitch = kPitch, zoom = 1.0f, baseF = 500.0f, baseCx = 0, baseCy = 0;
+    // ---- the camera: where it looks from (target, distance, angles, lens); yours, or one that moves by itself
+    struct CamState { perc3d::V3 target; float dist = 5.0f, yaw = kYaw, pitch = kPitch, f = 500.0f; };
+    enum class CamMode { free, orbit, face, far, director };
+    CamMode camMode = CamMode::free;
+    CamState home, mine, camNow, shotState;
+    bool camInit = false, shakeOn = true;
+    double camT = 0.0, shotStart = -10.0, shotHold = 3.0, lastCrashCut = -10.0;
+    int shotKind = -1;
+    float orbitYaw = 0.0f, shake = 0.0f;
+    uint32_t shakeRng = 12345u;
+    mutable CamState faceAim { {}, 0.0f };
+    mutable double faceFound = -10.0;
+    struct Heard { int pad; float vel; double t; };
+    std::vector<Heard> heard;   // the director's ears: the last couple of seconds of hits
+    juce::TextButton camButton { "Camera" };
     juce::Rectangle<int> kitArea, buttonArea;
     bool dragging = false, dragOrbit = false, moved = false;
     juce::Point<float> downPos;
     std::optional<juce::Point<float>> lastPos;
 
-    perc3d::Camera cam;   // the free camera
+    perc3d::Camera cam;   // the camera of the single view
     perc3d::Drummer drummer;
     perc3d::KitMotion motion;   // the hit parts rocking / bouncing (cartoon)
     perc3d::Mesh scene;         // what is drawn each frame: the moving parts + the drummer
@@ -435,6 +490,15 @@ private:
         const bool dr = showDrummer && drummer.update (t);
         const bool wasMoving = motion.moving();
         const bool kit = motion.update (t);
+        if (camMode != CamMode::free && ! multicam && ! dragging)
+        {
+            // a moving camera: the whole picture again, every frame (a quick one, sharp again when it stops)
+            stepCamera (t);
+            views[0].cache = {};
+            repaint (kitArea);
+            if (fps.tick (t)) repaint (fpsArea());
+            return;
+        }
         if (! dr && ! kit && ! wasMoving) { stopTimer(); repaint (fpsArea()); return; }   // still: the fps goes
         // only where things were and where they are now needs drawing again, in each view
         for (auto& v : views)
@@ -561,7 +625,7 @@ private:
             c.cy -= (float) b.getY();
             const perc3d::DepthMap behind { v.depth.data(), v.cacheW, v.cacheH, b.getX(), b.getY() };
             // four views are drawn every frame: one sample per pixel there
-            const int ss = multicam || dragging || (double) b.getWidth() * b.getHeight() * 4.0 > 1.5e6 ? 1 : 2;
+            const int ss = multicam || drafting() || (double) b.getWidth() * b.getHeight() * 4.0 > 1.5e6 ? 1 : 2;
             perc3d::render (scene, c, b.getWidth(), b.getHeight(), ss, pixels, nullptr, &behind, true);   // flat colours: no light, no shading
             juce::Image::BitmapData bd (v.layer, b.getX(), b.getY(), b.getWidth(), b.getHeight(), juce::Image::BitmapData::writeOnly);
             for (int y = 0; y < b.getHeight(); ++y)
@@ -762,15 +826,280 @@ private:
     }
     void updateCamera()
     {
-        cam = defaultCamera();
-        cam.yaw = yaw;
-        cam.pitch = pitch;
+        cam = perc3d::Camera();
+        cam.target = camNow.target;
+        if (shake > 0.001f)   // a jolt on big hits
+        {
+            auto rnd = [this] { shakeRng = shakeRng * 1664525u + 1013904223u; return (float) (shakeRng >> 8) / 8388608.0f - 1.0f; };
+            const float a = shake * 0.012f * drummer.unit();
+            cam.target = cam.target + perc3d::V3 { rnd() * a, rnd() * a, rnd() * a };
+        }
+        cam.dist = camNow.dist;
+        cam.yaw = camNow.yaw;
+        cam.pitch = camNow.pitch;
         cam.update();
-        cam.f = baseF * zoom;
-        // zoom about the middle of the kit area
-        cam.cx = (float) kitArea.getX() + (float) kitArea.getWidth() * 0.5f + (baseCx - (float) kitArea.getWidth() * 0.5f) * zoom;
-        cam.cy = (float) kitArea.getY() + (float) kitArea.getHeight() * 0.5f + (baseCy - (float) kitArea.getHeight() * 0.5f) * zoom;
+        cam.f = camNow.f;
+        cam.cx = (float) kitArea.getCentreX();
+        cam.cy = (float) kitArea.getCentreY();
         if (! multicam && ! views.empty()) views[0].cam = cam;
+    }
+    bool drafting() const { return dragging || (camMode != CamMode::free && ! multicam); }
+
+    // the starting view (the whole kit framed) as a camera that looks at the middle of the kit area
+    CamState homeState() const
+    {
+        perc3d::Camera c = defaultCamera();
+        const float w = (float) juce::jmax (1, kitArea.getWidth()), h = (float) juce::jmax (1, kitArea.getHeight());
+        c.fit (mesh(), w, h);
+        perc3d::V3 o, d;
+        c.ray (w * 0.5f, h * 0.5f, o, d);
+        CamState st;
+        st.target = o + d * c.dist;
+        const perc3d::V3 back = (o - st.target) * (1.0f / c.dist);
+        st.dist = c.dist;
+        st.pitch = std::asin (juce::jlimit (-1.0f, 1.0f, back.y));
+        st.yaw = std::atan2 (back.x, -back.z);
+        st.f = c.f;
+        return st;
+    }
+    static bool sameState (const CamState& a, const CamState& b)
+    {
+        return perc3d::len (a.target - b.target) < 1.0e-4f && std::abs (a.dist - b.dist) < 1.0e-4f
+            && std::abs (a.yaw - b.yaw) < 1.0e-5f && std::abs (a.pitch - b.pitch) < 1.0e-5f && std::abs (a.f - b.f) < 1.0e-3f;
+    }
+    // the mouse takes the camera back from a moving one, where it is
+    void takeCamera()
+    {
+        if (camMode == CamMode::free) return;
+        mine = camNow;
+        shake = 0.0f;
+        setCamera (0, shakeOn);
+        if (onViewChanged) onViewChanged();
+    }
+    // a close-up of the drummer's shots (feet, toms, snare, hi-hat) or anything, as a camera state
+    CamState shot (perc3d::V3 target, float yaw, float pitch, float radius, float lens = 1.5f) const
+    {
+        const float w = (float) juce::jmax (1, kitArea.getWidth()), h = (float) juce::jmax (1, kitArea.getHeight());
+        CamState st;
+        st.target = target;
+        st.yaw = yaw;
+        st.pitch = pitch;
+        st.f = lens * juce::jmax (w, h);   // 1.5 = a long lens: close without bending the picture
+        st.dist = st.f * radius / (0.45f * juce::jmin (w, h));
+        return st;
+    }
+    // a shot that sees its target: tries angles round the asked one until nothing of the kit is in between (a cymbal in
+    // front of the face), else moves in front of what blocks it with a wider lens. skipObj = the target's own part.
+    CamState clearShot (perc3d::V3 target, float yaw, float pitch, float radius, int skipObj = -1, float lens = 1.5f) const
+    {
+        const auto& m = mesh();
+        std::vector<bool> solid (m.objs.size(), true);
+        if (juce::isPositiveAndBelow (skipObj, (int) solid.size())) solid[(size_t) skipObj] = false;
+        auto eyeDir = [] (float y, float p) { const float cp = std::cos (p); return perc3d::V3 { std::sin (y) * cp, std::sin (p), -std::cos (y) * cp }; };
+        CamState first;
+        float firstHit = 0.0f;
+        bool firstTry = true;
+        for (float dp : { 0.0f, 0.3f, 0.6f })
+            for (float dy : { 0.0f, 0.35f, -0.35f, 0.7f, -0.7f, 1.05f, -1.05f, 1.4f, -1.4f })
+            {
+                auto st = shot (target, yaw + dy, juce::jmin (1.4f, pitch + dp), radius, lens);
+                // clear along the middle and a little round it (the camera sways, the target moves)
+                float hitAt = 1.0e9f;
+                for (const auto& w : { std::pair<float, float> { 0.0f, 0.0f }, { 0.12f, 0.06f }, { -0.12f, 0.06f }, { 0.12f, -0.06f }, { -0.12f, -0.06f } })
+                {
+                    const auto d = eyeDir (st.yaw + w.first, st.pitch + w.second);
+                    const auto h = m.pick (target + d * (0.02f * st.dist), d, &solid);
+                    if (h.obj >= 0 && h.t < st.dist) hitAt = juce::jmin (hitAt, h.t);
+                }
+                if (hitAt > st.dist) return st;
+                if (firstTry) { first = st; firstHit = hitAt; firstTry = false; }
+            }
+        // nowhere clear: in front of what blocks the first one, the lens widened to keep the framing
+        const float near = juce::jmax (0.15f * first.dist, 0.85f * firstHit);
+        first.f *= near / first.dist;
+        first.dist = near;
+        return first;
+    }
+    CamState faceShot (double t) const
+    {
+        // the angle that sees the face is found again now and then (the head moves; a cymbal may come in between)
+        if (t - faceFound > 1.5 || faceAim.dist <= 0.0f)
+        {
+            // a wide lens up close (half a metre): in front of the cymbals that hang round the face
+            faceAim = clearShot (drummer.headAt(), juce::MathConstants<float>::pi + 0.3f, 0.1f, 0.24f * drummer.unit(), -1, 0.55f);
+            faceFound = t;
+        }
+        auto st = faceAim;
+        st.target = drummer.headAt();   // follow the head (a headbang stays in the picture)
+        st.yaw += 0.08f * (float) std::sin (t * 0.21);
+        st.pitch += 0.03f * (float) std::sin (t * 0.27);
+        return st;
+    }
+    static float angleTowards (float from, float to)
+    {
+        float d = std::fmod (to - from, juce::MathConstants<float>::twoPi);
+        if (d > juce::MathConstants<float>::pi) d -= juce::MathConstants<float>::twoPi;
+        if (d < -juce::MathConstants<float>::pi) d += juce::MathConstants<float>::twoPi;
+        return from + d;
+    }
+    void glide (const CamState& goal, float k, float dt)
+    {
+        const float a = 1.0f - std::exp (-k * dt);
+        camNow.target = camNow.target + (goal.target - camNow.target) * a;
+        camNow.dist += (goal.dist - camNow.dist) * a;
+        camNow.yaw += (angleTowards (camNow.yaw, goal.yaw) - camNow.yaw) * a;
+        camNow.pitch += (goal.pitch - camNow.pitch) * a;
+        camNow.f += (goal.f - camNow.f) * a;
+    }
+
+    void stepCamera (double t)
+    {
+        const float dt = (float) juce::jlimit (0.0, 0.1, t - camT);
+        camT = t;
+        shake *= std::exp (-7.0f * dt);
+        switch (camMode)
+        {
+            case CamMode::orbit:
+            {
+                orbitYaw += 0.22f * dt;
+                auto g = home;
+                g.yaw = home.yaw + orbitYaw;
+                g.pitch = home.pitch + 0.12f * (float) std::sin (t * 0.31);
+                g.dist = home.dist * (0.85f + 0.2f * (float) std::sin (t * 0.17));
+                glide (g, 2.0f, dt);
+                break;
+            }
+            case CamMode::face:
+                glide (faceShot (t), 6.0f, dt);   // close behind the head, so a headbang stays in the picture
+                break;
+            case CamMode::far:
+            {
+                auto g = home;
+                g.dist = home.dist * 1.8f;
+                g.pitch = home.pitch + 0.3f;
+                g.yaw = home.yaw + 0.7f * (float) std::sin (t * 0.07);
+                glide (g, 1.2f, dt);
+                break;
+            }
+            case CamMode::director:
+                direct (t, dt);
+                break;
+            case CamMode::free:
+                break;
+        }
+        updateCamera();
+    }
+
+    // ---- the director: cuts to where the action is (a crash, a kick run, a tom fill, the face when it gets wild)
+    int kindOfPad (int pad) const
+    {
+        for (const auto& p : pieces)
+            if (p.spec.pad == pad || p.spec.pad2 == pad || p.spec.pad3 == pad) return (int) p.spec.kind;
+        return -1;
+    }
+    const Piece* pieceOf (int pad) const
+    {
+        for (const auto& p : pieces)
+            if (p.spec.pad == pad || p.spec.pad2 == pad || p.spec.pad3 == pad) return &p;
+        return nullptr;
+    }
+    void heardStrike (int pad, float vel)
+    {
+        const double t = now();
+        heard.push_back ({ pad, vel, t });
+        heard.erase (std::remove_if (heard.begin(), heard.end(), [t] (const Heard& h) { return t - h.t > 2.0; }), heard.end());
+        const int kind = kindOfPad (pad);
+        if (shakeOn && camMode == CamMode::director && vel > 0.6f && (kind == (int) Kick || kind == (int) Cymbal))
+            shake = juce::jmin (1.5f, shake + (kind == (int) Cymbal ? 1.0f : 0.45f) * vel);
+        // a loud crash: cut to it now (not more than about once a second)
+        // (not every crash: a song that crashes every bar would only show cymbals)
+        if (camMode == CamMode::director && kind == (int) Cymbal && vel > 0.65f && t - shotStart > 1.0 && t - lastCrashCut > 6.0)
+            if (const auto* p = pieceOf (pad))
+            {
+                lastCrashCut = t;
+                cutTo (7, clearShot (p->disk.centre, home.yaw + 0.4f, 0.85f, p->disk.radius * 4.5f, p->obj), t, 1.6);
+            }
+    }
+    void cutTo (int kind, const CamState& st, double t, double hold)
+    {
+        shotKind = kind;
+        shotState = st;
+        camNow = st;
+        shotStart = t;
+        shotHold = hold;
+    }
+    void direct (double t, float dt)
+    {
+        if (t - shotStart > shotHold)
+        {
+            int kicks = 0, toms = 0, hats = 0, snares = 0, cymbals = 0;
+            for (const auto& h : heard)
+            {
+                if (t - h.t > 1.5) continue;
+                const int k = kindOfPad (h.pad);
+                kicks += k == (int) Kick;
+                toms += k == (int) Drum;
+                hats += k == (int) Hat;
+                snares += k == (int) Snare;
+                cymbals += k == (int) Cymbal || k == (int) Ride;
+            }
+            const float energy = drummer.energy (t);
+            const bool quiet = heard.empty() || t - heard.back().t > 2.0;
+            auto& r = juce::Random::getSystemRandom();
+            // what is happening, most telling first; never the same shot twice in a row
+            std::vector<int> want;
+            if (quiet) want = { 5, 8 };
+            else
+            {
+                if (kicks >= 6) want.push_back (0);
+                if (toms >= 2) want.push_back (1);
+                if (energy > 0.7f) want.push_back (4);
+                if (snares >= 3) want.push_back (2);
+                if (hats >= 4) want.push_back (3);
+                want.push_back (r.nextBool() ? 8 : 4);
+                want.push_back (5);
+            }
+            int pick = want.front();
+            for (int w : want) if (w != shotKind) { pick = w; break; }
+            const auto shots4 = drummer.closeUps (mesh());
+            CamState st;
+            if (pick <= 3) st = shot (shots4[(size_t) pick].target, shots4[(size_t) pick].yaw, shots4[(size_t) pick].pitch, shots4[(size_t) pick].radius);
+            else if (pick == 4) st = faceShot (t);
+            else if (pick == 5) { st = home; st.dist *= 1.5f; st.pitch += 0.25f; st.yaw += r.nextFloat() - 0.5f; }
+            else { st = home; st.yaw += (r.nextBool() ? 1.0f : -1.0f) * (0.6f + 0.6f * r.nextFloat()); st.dist *= 0.8f; }
+            cutTo (pick, st, t, 2.2 + 2.0 * r.nextDouble());
+            return;
+        }
+        // during a shot: a slow push in and drift (the face keeps following the head)
+        if (shotKind == 4) glide (faceShot (t), 6.0f, dt);
+        else
+        {
+            camNow.dist *= std::exp (-0.05f * dt);
+            camNow.yaw += 0.04f * dt;
+        }
+    }
+
+    void cameraMenu()
+    {
+        camButton.setToggleState (camMode != CamMode::free, juce::dontSendNotification);
+        juce::PopupMenu m;
+        const char* names[] { "Mine (drag, right-drag, wheel)", "Round the kit", "On the face", "Far away", "Director: cut to the action" };
+        for (int i = 0; i < 5; ++i) m.addItem (i + 1, names[i], ! multicam, (int) camMode == i);
+        m.addSeparator();
+        m.addItem (10, "Shake on big hits (director)", true, shakeOn);
+        m.addItem (11, "Back to the start view");
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&camButton), [this] (int r)
+        {
+            if (r >= 1 && r <= 5)
+            {
+                if (r == 1) mine = camNow;   // keep the view where the moving camera left it
+                setCamera (r - 1, shakeOn);
+            }
+            else if (r == 10) shakeOn = ! shakeOn;
+            else if (r == 11) { setCamera (0, shakeOn); mine = home; camNow = mine; updateCamera(); views[0].cache = {}; repaint(); }
+            else return;
+            if (onViewChanged) onViewChanged();
+        });
     }
     juce::Point<float> lastDrag (const juce::MouseEvent& e)
     {
@@ -859,12 +1188,12 @@ private:
         const int w = juce::jmax (1, juce::roundToInt ((float) area.getWidth() * px));
         const int h = juce::jmax (1, juce::roundToInt ((float) area.getHeight() * px));
         // while turning: one sample per pixel at up to 1x, so it keeps up; at rest: supersampled
-        const float drawScale = dragging ? juce::jmin (px, 1.0f) : px;
+        const float drawScale = drafting() ? juce::jmin (px, 1.0f) : px;
         const int rw = juce::jmax (1, juce::roundToInt ((float) area.getWidth() * drawScale));
         const int rh = juce::jmax (1, juce::roundToInt ((float) area.getHeight() * drawScale));
         const double samples = (double) rw * rh;
-        const int ss = dragging ? 1 : samples * 9 <= 2.5e6 ? 3 : samples * 4 <= 4.0e6 ? 2 : 1;
-        v.cacheDraft = dragging;
+        const int ss = drafting() ? 1 : samples * 9 <= 2.5e6 ? 3 : samples * 4 <= 4.0e6 ? 2 : 1;
+        v.cacheDraft = drafting();
 
         auto c = v.cam;
         c.f *= drawScale;

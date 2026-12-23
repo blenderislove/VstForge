@@ -109,6 +109,38 @@ private:
 class GroovesView : public juce::Component, private juce::ListBoxModel
 {
 public:
+    // the notes picture over the whole window (a long song gets crowded): the editor gives this page all of it
+    juce::TextButton bigButton { "Full screen" };
+    bool bigRoll = false;
+    std::function<void (bool)> onBigRoll;
+    std::vector<juce::Component*> hiddenForBig;
+    void setBigRoll (bool on)
+    {
+        if (on == bigRoll) return;
+        bigRoll = on;
+        bigButton.setButtonText (on ? "Back" : "Full screen");
+        if (on)
+        {
+            hiddenForBig.clear();
+            for (auto* c : getChildren())
+                if (c != &bigButton && c != &sayButton && c != &zeroButton && c->isVisible()) { hiddenForBig.push_back (c); c->setVisible (false); }
+        }
+        else
+        {
+            for (auto* c : hiddenForBig) c->setVisible (true);
+            hiddenForBig.clear();
+        }
+        setWantsKeyboardFocus (on);
+        if (on) grabKeyboardFocus();
+        if (onBigRoll) onBigRoll (on);   // the editor lays the page out again
+        resized();
+        repaint();
+    }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        if (bigRoll && k == juce::KeyPress::escapeKey) { setBigRoll (false); return true; }
+        return false;
+    }
     struct GenState { beatgen::Settings set; bool own = false; double bpm = 120.0; std::string key; };
     struct Mark { double t; int lane; float ms; bool matched; double wall; };
     explicit GroovesView (PercForgeProcessor& p) : proc (p), trigStrip (p)
@@ -146,6 +178,10 @@ public:
                                 "Off: closing stops it");
         keepPlaying.onClick = [this] { settings->setValue ("keepPlaying", keepPlaying.getToggleState()); settings->saveIfNeeded(); };
         addAndMakeVisible (keepPlaying);
+        bigButton.getProperties().set ("noLed", true);
+        bigButton.setTooltip ("The notes over the whole window, to see and edit a long or busy groove (Esc or Back to return)");
+        bigButton.onClick = [this] { setBigRoll (! bigRoll); };
+        addAndMakeVisible (bigButton);
         practiceButton.setColour (juce::ToggleButton::textColourId, Colours::text);
         practiceButton.setTooltip ("Play along on your e-drums: every note you play is marked on the groove's lanes "
                                    "(green = on time, yellow = a bit off, red = off) and each lane shows how early or late you are. "
@@ -291,6 +327,12 @@ public:
 
     void paint (juce::Graphics& g) override
     {
+        if (bigRoll)
+        {
+            g.fillAll (Colours::lcd.darker (0.4f));
+            drawRoll (g, rollRect);
+            return;
+        }
         g.setColour (Colours::lcd.withAlpha (0.55f));
         g.fillRoundedRectangle (humRect.toFloat(), 6.0f);
         g.setColour (Colours::outline);
@@ -325,6 +367,14 @@ public:
 
     void resized() override
     {
+        if (bigRoll)
+        {
+            rollRect = getLocalBounds().reduced (4);
+            sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
+            bigButton.setBounds (sayButton.getBounds().translated (-96, 0).withWidth (88));
+            zeroButton.setBounds (bigButton.getBounds().translated (-78, 0).withWidth (70));
+            return;
+        }
         auto r = getLocalBounds().reduced (4);
         humRect = r.removeFromTop (78);
         {
@@ -384,6 +434,7 @@ public:
         layoutGenerator (genRect.reduced (8));
         stepEditor.setBounds (rollRect);
         sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
+        bigButton.setBounds (sayButton.getBounds().translated (-96, 0).withWidth (88));
         showMode();
     }
 
@@ -887,16 +938,22 @@ private:
     void layoutSongRows (juce::Rectangle<int>& r)
     {
         auto row4 = r.removeFromTop (26);
-        songOn.setBounds (row4.removeFromLeft (120));
-        for (auto* b : { &addSection, &removeSection, &moveLeft, &moveRight, &clearSong, &wholeSong })
+        // everything in one row; on a narrow window the buttons shrink (the tick boxes keep room for their words)
+        const std::pair<juce::Component*, int> cells[] { { &songOn, 118 }, { &addSection, 112 }, { &removeSection, 74 },
+                                                          { &moveLeft, 32 }, { &moveRight, 32 }, { &clearSong, 64 },
+                                                          { &wholeSong, 146 }, { &dynamicsButton, 124 }, { &liveButton, 112 } };
+        int want = 0, squeezable = 0;
+        for (const auto& [c, w] : cells) { want += w + 6; if (c != &songOn && c != &dynamicsButton && c != &liveButton) squeezable += w; }
+        const float squeeze = want <= row4.getWidth() ? 1.0f
+                            : juce::jmax (0.55f, 1.0f - (float) (want - row4.getWidth()) / (float) juce::jmax (1, squeezable));
+        for (const auto& [c, w] : cells)
         {
-            b->setBounds (row4.removeFromLeft (b == &addSection ? 120 : b == &wholeSong ? 150 : b == &moveLeft || b == &moveRight ? 36 : 80).reduced (0, 1));
+            const bool tick = c == &songOn || c == &dynamicsButton || c == &liveButton;
+            auto a = row4.removeFromLeft (tick ? w : juce::roundToInt ((float) w * squeeze));
+            c->setBounds (tick ? a : a.reduced (0, 1));
             row4.removeFromLeft (6);
         }
-        row4.removeFromLeft (6);
-        dynamicsButton.setBounds (row4.removeFromLeft (130));
-        liveButton.setBounds (row4.removeFromLeft (120));
-        songHint = row4.withTrimmedLeft (6);
+        songHint = row4;
         r.removeFromTop (6);
         songRect = r.removeFromTop (34);
     }
@@ -946,6 +1003,7 @@ private:
         moreButton.setVisible (genMode);
         stepEditor.setVisible (genMode && editing);
         sayButton.setVisible ((genMode || jamMode) && ! editing);
+        bigButton.setVisible (! editing);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &filter, &openButton, &revealButton, &autoPlay })
             c->setVisible (! genMode && ! jamMode);
         if (jamView != nullptr) jamView->setVisible (jamMode);
@@ -1942,7 +2000,7 @@ private:
         auto r = area.reduced (8);
         auto head = r.removeFromTop (16);
         // the feet key (drawn with the kicks below) takes the right of the header, left of the Say toggle
-        auto footKey = head.withTrimmedRight (sayButton.isVisible() ? 160 : 0);
+        auto footKey = head.withTrimmedRight ((sayButton.isVisible() ? 160 : 0) + (bigButton.isVisible() ? 96 : 0));
         footKey = footKey.removeFromRight (250);
         head.setRight (footKey.getX() - 6);
         g.setColour (Colours::text);
