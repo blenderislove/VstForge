@@ -357,7 +357,9 @@ public:
             sampleInc = (float) (sample->sampleRate / sr) * std::exp2 ((p.sampleTune + chaosSemis) / 12.0f);
             sampleCoef = p.sampleLength >= 9990.0f ? 1.0f : decayCoef (p.sampleLength * chaosDecay, sr);
         }
-        synthLvl = p.synthLevel;
+        // no recording on this pad: the generated sound is all there is (a pad left at "sample only" after its
+        // samples went away would be silent)
+        synthLvl = sample != nullptr ? p.synthLevel : 1.0f;
         // a recording played as it is: no drive colouring at all (and the stereo width stays exact)
         cleanSample = synthLvl < 0.001f && p.drive < 0.001f && p.fold <= 0.0f && p.crush <= 0.0f;
 

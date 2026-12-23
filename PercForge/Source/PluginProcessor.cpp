@@ -1155,6 +1155,18 @@ void PercForgeProcessor::playSamplesAsRecorded (int pad)
             p->setValueNotifyingHost (p->convertTo0to1 (v));
 }
 
+// Undoes playSamplesAsRecorded when a pad goes back to its generated sound (else the synth stays at 0 = silent).
+void PercForgeProcessor::playGenerated (int pad, const perc::PadParams& prm)
+{
+    for (const char* id : { "synthLevel", "sampleLevel", "velSens", "sampleStart", "sampleLength", "reverse", "sampleTune",
+                            "resMix", "fold", "crush", "drive", "lfoAmp", "lfoPitch", "repeats", "chaos", "attack" })
+    {
+        const int f = perc::fieldIndex (id);
+        if (auto* p = apvts.getParameter (paramId (pad, f)))
+            p->setValueNotifyingHost (p->convertTo0to1 (perc::getField (prm, f)));
+    }
+}
+
 // ------------------------------------------------------------------ real kits (downloaded on request)
 
 namespace
@@ -1698,7 +1710,9 @@ void PercForgeProcessor::applyKit (LoadedKit& kit)
         if (p.restore)   // no piece for this pad: PercForge's generated sound of the current kit
         {
             publishSamples (p.pad);
-            applyPad (p.pad, perc::kitPad (currentKit, p.pad), false);
+            const auto prm = perc::kitPad (currentKit, p.pad);
+            applyPad (p.pad, prm, false);
+            playGenerated (p.pad, prm);
             setPadName (p.pad, perc::kitPadName (currentKit, p.pad));
             continue;
         }

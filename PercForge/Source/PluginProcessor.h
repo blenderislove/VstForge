@@ -313,6 +313,7 @@ private:
     void applyKit (LoadedKit& kit);
     void setKitStatus (realkits::Stage stage, const juce::String& message);
     void playSamplesAsRecorded (int pad);
+    void playGenerated (int pad, const perc::PadParams& prm);
     std::unique_ptr<juce::Thread> kitJob;
     std::atomic<realkits::Stage> kitStage { realkits::Stage::idle };
     std::atomic<float> kitProgress { 0.0f };

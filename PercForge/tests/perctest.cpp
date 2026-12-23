@@ -1563,6 +1563,24 @@ static void testToneRings()
     }
 }
 
+// A pad left at "sample only" (synth 0) with no recording on it, e.g. a kit switched back to generated sounds in
+// an older version: it must still sound.
+static void testSynthWithoutSamples()
+{
+    auto e = std::make_unique<Engine>();
+    e->prepare (48000.0);
+    e->pads[0] = templates()[0].params;
+    e->pads[0].note = 36;
+    e->pads[0].synthLevel = 0.0f;
+    e->noteOn (36, 0.8f);
+    std::vector<float> L (9600), R (9600);
+    for (int i = 0; i < 9600; i += 256) e->render (L.data() + i, R.data() + i, std::min (256, 9600 - i));
+    double en = 0;
+    for (auto v : L) en += v * v;
+    const double db = 10.0 * std::log10 (en / 9600 + 1e-20);
+    check (db > -60.0, "synth 0 with no samples still sounds (dB)", db);
+}
+
 static void testCharacter()
 {
     using namespace beatgen;
@@ -1686,6 +1704,7 @@ int main()
     testGridEdits();
     testPolyrhythms();
     testToneRings();
+    testSynthWithoutSamples();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();
