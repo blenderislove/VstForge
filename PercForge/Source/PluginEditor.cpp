@@ -602,19 +602,22 @@ void PercForgeEditor::timerCallback()
                 if (d >= -0.1 && d < 0.8) ahead.push_back (d);
             }
             std::sort (ahead.begin(), ahead.end());
-            // konnakol (with "Say it" on): the syllable of the stroke just played, said over the drummer's head
+            // konnakol (with "Say it" on): the syllables just said and coming, for the flat strip over the kit
+            std::vector<DrumKitView::SayItem> line;
             if (grooves.sayShown())
             {
-                const perc::GrooveSeq::Event* said = nullptr;
-                for (const auto& e : seq->events)
-                {
-                    if (e.time > pos) break;
-                    if (e.say != nullptr && pos - e.time < 0.3) said = &e;
-                }
-                if (pos < lastSayPos) ++sayLoop;   // the loop came round: the same strokes are said again
-                lastSayPos = pos;
-                if (said != nullptr) kitView.say (said->say, said->time + 100000.0 * sayLoop);
+                double last = -1.0e9;
+                for (int pass = -1; pass <= 1; ++pass)
+                    for (const auto& e : seq->events)
+                    {
+                        if (e.say == nullptr) continue;
+                        const double d = e.time + pass * seq->length - pos;
+                        if (d < -0.8 || d > 2.0 || std::abs (d - last) < 1.0e-4) continue;
+                        last = d;
+                        line.push_back ({ (float) d, e.say });
+                    }
             }
+            kitView.setSayLine (std::move (line));
         }
         kitView.expectKicks (ahead);
     }

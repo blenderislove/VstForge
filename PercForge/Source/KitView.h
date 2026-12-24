@@ -28,6 +28,7 @@
 #include "Kit3D.h"
 #include "Drummer.h"
 #include "KitMotion.h"
+#include "Konnakol.h"
 #include "PercModel.h"
 
 namespace kitview
@@ -58,15 +59,15 @@ public:
     std::function<void (bool shown)> on3dShown;   // the 3D button: the kit drawn in 3D, or flat pads (nothing rendered)
     void setPlaying (bool on) { playButton.setButtonText (on ? "Stop" : "Play groove"); }
 
-    // konnakol: the drummer says each syllable as it is played (a word over his head); id tells strokes apart
-    void say (const char* word, double id)
+    // konnakol: the syllables around now (dt = seconds from now, < 0 = just said), drawn flat over the bottom of the
+    // kit in three rows (Ta / the k sounds / the low ones), the one being said now lit
+    struct SayItem { float dt; const char* text; };
+    void setSayLine (std::vector<SayItem> items)
     {
-        if (! show3d) return;
-        if (word == nullptr || fcmp::same (id, sayId)) return;
-        sayId = id;
-        saying = word;
-        sayStart = now();
-        repaint (sayArea.isEmpty() ? getLocalBounds() : sayArea.getSmallestIntegerContainer().expanded (4));
+        if (items.empty() && sayLine.empty()) return;
+        sayLine = std::move (items);
+        sayLineAt = now();
+        repaint (sayStrip().expanded (2));
     }
 
     DrumKitView()
@@ -269,13 +270,13 @@ public:
             if (f > 0.0f) { f = juce::jmax (0.0f, f - 0.12f); any = true; }
         for (auto& v : views)
             if (! drafting() && v.cacheDraft) { v.cache = {}; any = true; }
-        if (! sayArea.isEmpty() && now() - sayStart < kSayFor + 0.1) repaint (sayArea.getSmallestIntegerContainer().expanded (4));
+        if (! sayLine.empty() && now() - sayLineAt > 0.3) { sayLine.clear(); repaint (sayStrip().expanded (2)); }   // the groove stopped
         if (any) repaint();
     }
 
     void paint (juce::Graphics& g) override
     {
-        if (! show3d) { drawFlat (g); return; }
+        if (! show3d) { drawFlat (g); drawSayStrip (g); return; }
         const float px = g.getInternalContext().getPhysicalPixelScaleFactor();
         for (auto& v : views)
         {
@@ -306,7 +307,7 @@ public:
         }
         drawButtons (g);
         if (! multicam && showNames) drawLabels (g, views[0].cam);
-        drawSaying (g);
+        drawSayStrip (g);
         drawHoverName (g);
         if (const float f = fps.fps (now()); f >= 0.5f && g.clipRegionIntersects (fpsArea()))   // while the drummer moves
         {
@@ -518,9 +519,8 @@ private:
     bool show3d = true;
     struct FlatCell { int pad; juce::Rectangle<float> r; };
     std::vector<FlatCell> flatCells;
-    juce::String saying;
-    double sayStart = -10.0, sayId = -1.0;
-    juce::Rectangle<float> sayArea;
+    std::vector<SayItem> sayLine;
+    double sayLineAt = -10.0;
 
     static double now() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
 
@@ -1473,31 +1473,72 @@ private:
         }
     }
 
-    // the syllable just said, in a speech bubble over the drummer's head: pops in, fades out
-    static constexpr double kSayFor = 0.45;
-    void drawSaying (juce::Graphics& g)
+    juce::Rectangle<int> sayStrip() const
     {
-        const double age = now() - sayStart;
-        if (age > kSayFor || saying.isEmpty() || ! showDrummer || multicam) return;
-        float sx, sy;
-        const auto top = drummer.overHead();
-        if (! views[0].cam.project (top, sx, sy)) return;
-        const float fs = juce::jlimit (14.0f, 26.0f, (float) kitArea.getHeight() / 12.0f) * (age < 0.06 ? 0.8f + (float) age * 3.3f : 1.0f);
-        const juce::Font font (juce::FontOptions (fs, juce::Font::bold));
-        const float w = juce::GlyphArrangement::getStringWidth (font, saying) + fs * 0.9f, h = fs * 1.45f;
-        const auto box = juce::Rectangle<float> (sx - w * 0.5f, sy - h - fs * 0.6f, w, h);
-        const float alpha = (float) juce::jlimit (0.0, 1.0, (kSayFor - age) / 0.15);
-        juce::Path bubble;
-        bubble.addRoundedRectangle (box, h * 0.45f);
-        bubble.addTriangle (sx - fs * 0.3f, box.getBottom() - 1.0f, sx + fs * 0.3f, box.getBottom() - 1.0f, sx, sy - fs * 0.1f);
-        g.setColour (juce::Colours::white.withAlpha (0.92f * alpha));
-        g.fillPath (bubble);
-        g.setColour (juce::Colours::black.withAlpha (0.6f * alpha));
-        g.strokePath (bubble, juce::PathStrokeType (1.5f));
-        g.setFont (font);
-        g.setColour (juce::Colours::black.withAlpha (alpha));
-        g.drawText (saying, box, juce::Justification::centred, false);
-        sayArea = box.getUnion ({ sx - 2.0f, sy - 2.0f, 4.0f, 4.0f });
+        const auto a = kitArea.isEmpty() ? getLocalBounds() : kitArea;
+        const int h = juce::jlimit (54, 96, a.getHeight() / 5);
+        return a.withTop (a.getBottom() - h).reduced (6, 4);
+    }
+    // the konnakol strip: time runs right to left past the "now" line, each syllable in its row, a thin line joining
+    // them like a melody; the one just said big and lit, the coming ones dim
+    void drawSayStrip (juce::Graphics& g) const
+    {
+        if (sayLine.empty() || now() - sayLineAt > 0.3) return;
+        const auto r = sayStrip().toFloat();
+        if (! g.clipRegionIntersects (r.toNearestInt())) return;
+        g.setColour (juce::Colours::black.withAlpha (0.62f));
+        g.fillRoundedRectangle (r, 6.0f);
+        const float nowX = r.getX() + r.getWidth() * 0.28f, pxPerSec = r.getWidth() * 0.7f / 2.0f;
+        const float rowH = r.getHeight() / 3.0f;
+        const juce::Colour rowColour[3] { juce::Colour (0xffffb347), juce::Colour (0xff5ad1c4), juce::Colour (0xffb59cff) };
+        // the rows' names at the left, faint
+        g.setFont (juce::FontOptions (juce::jmin (11.0f, rowH * 0.5f)));
+        const char* rowName[3] { "Ta", "Ka", "Di" };
+        for (int k = 0; k < 3; ++k)
+        {
+            g.setColour (rowColour[k].withAlpha (0.25f));
+            g.drawText (rowName[k], juce::Rectangle<float> (r.getX() + 4.0f, r.getY() + rowH * (float) k, 22.0f, rowH), juce::Justification::centredLeft, false);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.35f));
+        g.drawVerticalLine ((int) nowX, r.getY() + 3.0f, r.getBottom() - 3.0f);
+        // the one being said: the last at or before now (and not long ago)
+        int lit = -1;
+        for (int i = 0; i < (int) sayLine.size(); ++i)
+            if (sayLine[(size_t) i].dt <= 0.02f && sayLine[(size_t) i].dt > -0.35f) lit = i;
+        juce::Path melody;
+        bool started = false;
+        for (const auto& it : sayLine)
+        {
+            const float x = nowX + it.dt * pxPerSec, y = r.getY() + rowH * ((float) konnakol::rowOf (it.text) + 0.5f);
+            if (x < r.getX() + 26.0f || x > r.getRight() - 8.0f) { started = false; continue; }
+            if (! started) { melody.startNewSubPath (x, y); started = true; } else melody.lineTo (x, y);
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.12f));
+        g.strokePath (melody, juce::PathStrokeType (1.5f));
+        for (int i = 0; i < (int) sayLine.size(); ++i)
+        {
+            const auto& it = sayLine[(size_t) i];
+            const float x = nowX + it.dt * pxPerSec;
+            if (x < r.getX() + 26.0f || x > r.getRight() - 8.0f) continue;
+            const int row = konnakol::rowOf (it.text);
+            const float y = r.getY() + rowH * ((float) row + 0.5f);
+            const bool isLit = i == lit;
+            const float fs = isLit ? juce::jmin (rowH * 1.25f, 26.0f) : juce::jmin (rowH * 0.78f, 15.0f);
+            const juce::Font font (juce::FontOptions (fs, juce::Font::bold));
+            const juce::String txt (it.text);
+            const float w = juce::GlyphArrangement::getStringWidth (font, txt) + 8.0f;
+            const auto box = juce::Rectangle<float> (x - w * 0.5f, y - fs * 0.62f, w, fs * 1.24f);
+            const float alpha = it.dt < 0.0f ? juce::jmax (0.15f, 1.0f + it.dt * 1.3f) : 0.55f + 0.45f * juce::jmax (0.0f, 1.0f - it.dt);
+            if (isLit)
+            {
+                g.setColour (rowColour[row].withAlpha (0.9f));
+                g.fillRoundedRectangle (box, fs * 0.3f);
+                g.setColour (juce::Colours::black);
+            }
+            else g.setColour (rowColour[row].withAlpha (alpha));
+            g.setFont (font);
+            g.drawText (txt, box, juce::Justification::centred, false);
+        }
     }
 
     // the pad under the mouse, spelled out (also the rims, chokes, bell and hi-hat zones)

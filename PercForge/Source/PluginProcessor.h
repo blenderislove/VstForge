@@ -10,6 +10,7 @@
 #include "Grooves.h"
 #include "Humanizer.h"
 #include "Presets.h"
+#include "Konnakol.h"
 #include "Trigger.h"
 #include "JamSession.h"
 #include <map>
@@ -247,6 +248,8 @@ public:
         for (; practiceRead < w; ++practiceRead) out.push_back (practiceRing[(size_t) (practiceRead % kPracticeRing)]);
         return (int) out.size();
     }
+    // konnakol said out loud with the groove (the Grooves page's "Out loud"): level 0 = silent
+    std::atomic<float> speakLevel { 0.0f };
     std::atomic<double> hostBpm { 0.0 };   // the song's tempo (0 = the host has none), for the beat generator
     // the processor keeps every sequence handed to the player until the audio thread has let go of it
     void playGroove (std::shared_ptr<perc::GrooveSeq> seq, double fromSeconds = 0.0)
@@ -292,6 +295,8 @@ public:
     }};
 
 private:
+    konnakol::Speaker speaker;
+    std::vector<float> speakBuf;
     static constexpr int kPracticeRing = 512;
     std::array<PracticeHit, kPracticeRing> practiceRing {};
     std::atomic<int> practiceWrite { 0 };

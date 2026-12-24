@@ -51,8 +51,6 @@ public:
     void resized() override;
 
 private:
-    int sayLoop = 0;            // konnakol bubbles: passes of the loop, so each stroke is said again
-    double lastSayPos = 0.0;
     void timerCallback() override;
     void selectPad (int pad);
     void showMessage (const juce::String& text);

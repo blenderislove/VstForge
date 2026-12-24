@@ -3,6 +3,7 @@
 // PercForge engine tests: multi-hit detection, channel strip, glue, velocity-aware sample picking.
 // Plain g++, no JUCE:  PercForge/tests/run.sh
 #include "DrumEngine.h"
+#include "Konnakol.h"
 #include "Sounds.h"
 #include "FootTech.h"
 #include "Trigger.h"
@@ -1581,6 +1582,27 @@ static void testSynthWithoutSamples()
     check (db > -60.0, "synth 0 with no samples still sounds (dB)", db);
 }
 
+// konnakol out loud: every syllable sounds, none clips, all about as loud (within 4 dB)
+static void testKonnakolVoice()
+{
+    double lo = 1e9, hi = -1e9;
+    float peak = 0.0f;
+    for (const char* syl : { "Ta", "Ka", "Ki", "Di", "Mi", "Gi", "Na", "Thom", "Jo", "Nu" })
+    {
+        konnakol::Voice v;
+        v.prepare (48000.0);
+        v.start (syl, 0, 0.2f, 1.0f);
+        std::vector<float> o (16000, 0.0f);
+        v.render (o.data(), (int) o.size());
+        double e = 0;
+        for (float x : o) { e += x * x; peak = std::max (peak, std::abs (x)); }
+        const double db = 10.0 * std::log10 (e / (double) o.size() + 1e-20);
+        lo = std::min (lo, db);
+        hi = std::max (hi, db);
+    }
+    check (lo > -30.0 && hi - lo < 4.0 && peak < 1.0f, "konnakol syllables: level spread (dB)", hi - lo);
+}
+
 static void testCharacter()
 {
     using namespace beatgen;
@@ -1705,6 +1727,7 @@ int main()
     testPolyrhythms();
     testToneRings();
     testSynthWithoutSamples();
+    testKonnakolVoice();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();

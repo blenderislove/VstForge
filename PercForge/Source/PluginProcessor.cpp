@@ -242,6 +242,8 @@ void PercForgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     scratch.setSize (2, juce::jmax (1, samplesPerBlock));
     outScratch.setSize (2 * perc::Engine::kNumOuts, juce::jmax (1, samplesPerBlock));
     gainScratch.assign ((size_t) juce::jmax (1, samplesPerBlock), 1.0f);
+    speakBuf.assign ((size_t) juce::jmax (1, samplesPerBlock) * 2, 0.0f);
+    speaker.prepare (sampleRate);
     masterGain.reset (sampleRate, 0.05);
     masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (masterRaw->load()));
     humanizer.prepare (sampleRate);
@@ -652,7 +654,20 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                     practiceWrite.store (w + 1, std::memory_order_release);
                 }
             }
+        const auto* sayingSeq = groovePlayer.audioSeq();
         const int numGrooveHits = groovePlayer.collect (getSampleRate(), numSamples, grooveHits.data(), (int) grooveHits.size());
+        // konnakol out loud: each syllable once (several drums may play the same stroke)
+        if (const float lvl = speakLevel.load (std::memory_order_relaxed); lvl > 0.0f && sayingSeq != nullptr)
+        {
+            const float syl = (float) juce::jlimit (0.08, 0.24, 0.5 * 60.0 / juce::jmax (30.0, sayingSeq->bpm));
+            int lastOffset = -1000;
+            for (int i = 0; i < numGrooveHits; ++i)
+                if (const auto& gh = grooveHits[(size_t) i]; gh.say != nullptr && gh.offset - lastOffset > 64)
+                {
+                    lastOffset = gh.offset;
+                    speaker.say (gh.say, gh.offset, syl, lvl * (0.6f + 0.4f * gh.velocity));
+                }
+        }
         for (int i = 0; i < numGrooveHits && ne < (int) evs.size(); ++i)
             if (! laneSilent[(size_t) (grooveHits[(size_t) i].note & 127)].load (std::memory_order_relaxed))   // muted / not soloed lanes
                 evs[(size_t) ne++] = { grooveHits[(size_t) i].offset, 0, grooveHits[(size_t) i].note, grooveHits[(size_t) i].velocity };
@@ -706,6 +721,14 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     }
     if (pos < numSamples)
         renderTo (pos, numSamples - pos);
+
+    // the spoken syllables, on the main output only (both sides)
+    if ((int) speakBuf.size() >= numSamples)
+    {
+        std::fill (speakBuf.begin(), speakBuf.begin() + numSamples, 0.0f);
+        speaker.render (speakBuf.data(), numSamples);
+        for (int i = 0; i < numSamples; ++i) { L[i] += speakBuf[(size_t) i]; R[i] += speakBuf[(size_t) i]; }
+    }
 
     engine.publishSampleUse();
 

@@ -338,6 +338,20 @@ further (right up to the drummer's face), double-click to go back. **Camera** gi
 gets wild, the cymbal on a big crash, with a jolt on big hits (**Shake on big hits**). Touch the view with the mouse and
 the camera is yours again, where it was. A moving camera draws the kit a little less smooth.
 
+## Moving round the notes picture
+
+Like a timeline in Blender: the **wheel** zooms in and out round the mouse, **ctrl- or shift-wheel** (or a sideways swipe)
+scrolls, **middle-drag** (or alt-drag) moves, **ctrl + middle-drag** zooms. The bar under the lanes shows what you see:
+drag it to scroll, drag its ends to zoom, double-click it (or press Home) for the whole groove. Zoomed in while
+playing, the view turns the page when the playhead runs off.
+
+## Konnakol on screen and out loud
+
+With **Say it (konnakol)** on, the syllables run in a flat strip over the bottom of the 3D kit, past a "now" line, in
+three rows so they're easy to tell apart: **Ta** on top, the k sounds (**Ka, Ki, Gi**) in the middle, the low ones
+(**Di, Mi, Na, Thom, Jo, Nu**) below, joined by a thin line like a melody; the one being said lights up. The Say lane
+under the notes uses the same three rows. **Out loud** adds a voice that says them with the groove.
+
 ## Full screen notes
 
 **Full screen** on the notes picture (top right) spreads the lanes over the whole window, for a long song or a busy

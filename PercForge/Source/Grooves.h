@@ -23,7 +23,7 @@ struct GrooveSeq
 class GroovePlayer
 {
 public:
-    struct Hit { int offset; int note; float velocity; };
+    struct Hit { int offset; int note; float velocity; const char* say = nullptr; };
 
     // message thread
     void play (const GrooveSeq* seq, double from = 0.0) { next.store (nullptr); startAt.store (from); pending.store (seq); startRequest.store (true); }
@@ -63,7 +63,7 @@ public:
             {
                 const auto& e = cur->events[idx++];
                 if (e.time >= start && count < maxHits)
-                    out[count++] = { std::clamp (offset + (int) ((e.time - start) / r * sr), 0, n - 1), e.note, e.velocity };
+                    out[count++] = { std::clamp (offset + (int) ((e.time - start) / r * sr), 0, n - 1), e.note, e.velocity, e.say };
             }
             const int used = offset + (int) std::lround ((end - start) / r * sr);
             if (end < cur->length || used >= n)

@@ -123,7 +123,7 @@ public:
         {
             hiddenForBig.clear();
             for (auto* c : getChildren())
-                if (c != &bigButton && c != &sayButton && c != &zeroButton && c->isVisible()) { hiddenForBig.push_back (c); c->setVisible (false); }
+                if (c != &bigButton && c != &sayButton && c != &speakButton && c != &zeroButton && c->isVisible()) { hiddenForBig.push_back (c); c->setVisible (false); }
         }
         else
         {
@@ -139,6 +139,7 @@ public:
     bool keyPressed (const juce::KeyPress& k) override
     {
         if (bigRoll && k == juce::KeyPress::escapeKey) { setBigRoll (false); return true; }
+        if (k == juce::KeyPress::homeKey && zoomed()) { setView (0.0, 1.0); return true; }
         return false;
     }
     struct GenState { beatgen::Settings set; bool own = false; double bpm = 120.0; std::string key; };
@@ -307,6 +308,7 @@ public:
     void tick()
     {
         trigStrip.tick();
+        followPlayhead();
         if (proc.practiceOn.load()) readPractice();
         const bool playing = proc.groovePlayer.nowPlaying() != nullptr;
         playButton.setButtonText (playing ? "Stop" : "Play");
@@ -371,7 +373,8 @@ public:
         {
             rollRect = getLocalBounds().reduced (4);
             sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
-            bigButton.setBounds (sayButton.getBounds().translated (-96, 0).withWidth (88));
+            speakButton.setBounds (sayButton.getBounds().translated (-88, 0).withWidth (84));
+            bigButton.setBounds (speakButton.getBounds().translated (-96, 0).withWidth (88));
             zeroButton.setBounds (bigButton.getBounds().translated (-78, 0).withWidth (70));
             return;
         }
@@ -434,12 +437,39 @@ public:
         layoutGenerator (genRect.reduced (8));
         stepEditor.setBounds (rollRect);
         sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
-        bigButton.setBounds (sayButton.getBounds().translated (-96, 0).withWidth (88));
+        speakButton.setBounds (sayButton.getBounds().translated (-88, 0).withWidth (84));
+        bigButton.setBounds (speakButton.getBounds().translated (-96, 0).withWidth (88));
         showMode();
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        viewDrag = ViewDrag::none;
+        if (current != nullptr && current->length > 0.0 && ! editing)
+        {
+            const auto bar = scrollBarRect();
+            if (bar.expanded (0, 3).contains (e.getPosition()))
+            {
+                // the bar: its ends zoom, the middle scrolls, outside the thumb jumps there
+                const float x0 = (float) bar.getX() + (float) bar.getWidth() * (float) viewFrom;
+                const float x1 = (float) bar.getX() + (float) bar.getWidth() * (float) viewTo;
+                const float px = (float) e.x;
+                viewDrag = std::abs (px - x0) < 6.0f ? ViewDrag::barStart : std::abs (px - x1) < 6.0f ? ViewDrag::barEnd : ViewDrag::bar;
+                if (viewDrag == ViewDrag::bar && (px < x0 || px > x1))
+                    setView ((double) (px - (float) bar.getX()) / bar.getWidth() - 0.5 * viewSpan(), viewSpan());
+                dragFrom = viewFrom; dragTo = viewTo;
+                gridClick = true;
+                return;
+            }
+            if (rollLanes().withTop (rollRect.getY()).contains (e.getPosition())
+                && (e.mods.isMiddleButtonDown() || (e.mods.isAltDown() && e.mods.isLeftButtonDown())))
+            {
+                viewDrag = e.mods.isCtrlDown() || e.mods.isCommandDown() ? ViewDrag::zoom : ViewDrag::pan;
+                dragFrom = viewFrom; dragTo = viewTo;
+                gridClick = true;
+                return;
+            }
+        }
         if (int note = 0; const int which = laneButtonAt (e.getPosition(), note))
         {
             auto& set = which == 1 ? proc.laneMute : proc.laneSolo;
@@ -476,18 +506,51 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override
     {
+        if (viewDrag != ViewDrag::none) { viewDrag = ViewDrag::none; return; }
         // a click (not a drag) in the notes picture: the cursor goes there, and playing jumps there
         if (jamMode || dragging || gridClick || e.getDistanceFromDragStart() > 6 || current == nullptr || current->length <= 0.0) return;   // the jam keeps its own time
         auto lanes = rollLanes();
         if (genMode) lanes = rollRect.reduced (8).removeFromTop (16).withLeft (lanes.getX());   // the lanes edit the grid
         if (! lanes.contains (e.getMouseDownPosition())) return;
-        cursorSec = juce::jlimit (0.0, current->length, (double) (e.getMouseDownX() - lanes.getX()) / lanes.getWidth() * current->length);
+        cursorSec = juce::jlimit (0.0, current->length, secAt ((float) e.getMouseDownX(), lanes));
         if (proc.groovePlayer.nowPlaying() == current.get()) proc.groovePlayer.seek (cursorSec);
         repaint (rollRect);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (viewDrag != ViewDrag::none)
+        {
+            const auto lanes = rollLanes();
+            const auto bar = scrollBarRect();
+            const double span = dragTo - dragFrom;
+            switch (viewDrag)
+            {
+                case ViewDrag::pan:  setView (dragFrom - (double) e.getDistanceFromDragStartX() / juce::jmax (1, lanes.getWidth()) * span, span); break;
+                case ViewDrag::zoom:
+                {
+                    const double ns = juce::jlimit (minSpan(), 1.0, span * std::exp (e.getDistanceFromDragStartY() * 0.01));
+                    const double at = (double) (e.getMouseDownX() - lanes.getX()) / juce::jmax (1, lanes.getWidth());
+                    setView (dragFrom + at * span - at * ns, ns);
+                    break;
+                }
+                case ViewDrag::bar:  setView (dragFrom + (double) e.getDistanceFromDragStartX() / juce::jmax (1, bar.getWidth()), span); break;
+                case ViewDrag::barStart:
+                {
+                    const double f = juce::jlimit (0.0, dragTo - minSpan(), dragFrom + (double) e.getDistanceFromDragStartX() / juce::jmax (1, bar.getWidth()));
+                    setView (f, dragTo - f);
+                    break;
+                }
+                case ViewDrag::barEnd:
+                {
+                    const double t = juce::jlimit (dragFrom + minSpan(), 1.0, dragTo + (double) e.getDistanceFromDragStartX() / juce::jmax (1, bar.getWidth()));
+                    setView (dragFrom, t - dragFrom);
+                    break;
+                }
+                case ViewDrag::none: break;
+            }
+            return;
+        }
         // drag the selected groove out of the picture, into the DAW (not the jam's: keep it, then open it in the generator)
         if (gridClick || jamMode) return;
         if (rollRect.contains (e.getMouseDownPosition()) && e.getDistanceFromDragStart() > 6 && ! dragging)
@@ -623,6 +686,16 @@ private:
                               "under the notes; the syllable being played lights up. Say it along to feel the groupings.");
         sayButton.setToggleState (settings->getBoolValue ("showKonnakol", true), juce::dontSendNotification);
         sayButton.onClick = [this] { settings->setValue ("showKonnakol", sayButton.getToggleState()); repaint (rollRect); };
+        speakButton.setColour (juce::ToggleButton::textColourId, Colours::text);
+        speakButton.setTooltip ("A voice says the konnakol syllables with the groove (konnakol styles)");
+        speakButton.setToggleState (settings->getBoolValue ("speakKonnakol", false), juce::dontSendNotification);
+        proc.speakLevel.store (speakButton.getToggleState() ? 0.7f : 0.0f);
+        speakButton.onClick = [this]
+        {
+            settings->setValue ("speakKonnakol", speakButton.getToggleState());
+            proc.speakLevel.store (speakButton.getToggleState() ? 0.7f : 0.0f);
+        };
+        addAndMakeVisible (speakButton);
         loadFollow();
         dynamicsButton.setTooltip ("Each part at its own level: the verse softer, intro and bridge a little, the chorus full");
         setupCombo (feelBox, { "Auto", "Straight", "Triplets" });
@@ -1003,6 +1076,7 @@ private:
         moreButton.setVisible (genMode);
         stepEditor.setVisible (genMode && editing);
         sayButton.setVisible ((genMode || jamMode) && ! editing);
+        speakButton.setVisible ((genMode || jamMode) && ! editing);
         bigButton.setVisible (! editing);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &filter, &openButton, &revealButton, &autoPlay })
             c->setVisible (! genMode && ! jamMode);
@@ -1846,7 +1920,7 @@ private:
         auto r = rollLanes();
         if (current != nullptr && sayButton.getToggleState()
             && std::any_of (current->events.begin(), current->events.end(), [] (const perc::GrooveSeq::Event& e) { return e.say != nullptr; }))
-            r.removeFromBottom (18);
+            r.removeFromBottom (kSayH);
         return r;
     }
 
@@ -1861,7 +1935,7 @@ private:
         if (! area.contains (p) || notes.empty()) return false;
         const float laneH = (float) area.getHeight() / (float) notes.size();
         spot.note = notes[(size_t) juce::jlimit (0, (int) notes.size() - 1, (int) ((float) (p.y - area.getY()) / laneH))];
-        const double beatAbs = (double) (p.x - area.getX()) / area.getWidth() * current->length * current->bpm / 60.0;
+        const double beatAbs = secAt ((float) p.x, area) * current->bpm / 60.0;
         const auto secs = shownSections();
         double at = 0.0;
         for (int i = 0; i < (int) secs.size(); ++i)
@@ -1929,6 +2003,28 @@ private:
         });
     }
 
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override
+    {
+        if (current == nullptr || current->length <= 0.0 || editing || ! rollRect.contains (e.getPosition()))
+        {
+            juce::Component::mouseWheelMove (e, w);
+            return;
+        }
+        const bool sideways = std::abs (w.deltaX) > std::abs (w.deltaY);
+        if (sideways || e.mods.isShiftDown() || e.mods.isCtrlDown() || e.mods.isCommandDown())
+        {
+            const float d = sideways ? -w.deltaX : -w.deltaY;
+            setView (viewFrom + (w.isReversed ? -d : d) * 0.5 * viewSpan(), viewSpan());
+        }
+        else
+            zoomAround ((float) e.x, std::exp (-(w.isReversed ? -w.deltaY : w.deltaY) * 1.5));
+        if (zoomed() && ! hasKeyboardFocus (false)) { setWantsKeyboardFocus (true); grabKeyboardFocus(); }   // for Home
+    }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (scrollBarRect().expanded (0, 3).contains (e.getPosition())) setView (0.0, 1.0);
+    }
+
     // the M (mute) and S (solo) boxes at the left of each lane in the notes picture
     juce::Rectangle<float> laneButton (int lane, int count, bool solo) const
     {
@@ -1979,8 +2075,88 @@ private:
     {
         auto r = rollRect.reduced (8);
         r.removeFromTop (16);
+        r.removeFromBottom (kScrollH + 2);   // the time scroll bar
         r.removeFromLeft (kLabelW);
         return r;
+    }
+    juce::Rectangle<int> scrollBarRect() const
+    {
+        auto r = rollRect.reduced (8);
+        return r.removeFromBottom (kScrollH).withLeft (r.getX() + kLabelW);
+    }
+
+    // ---- the time view (like Blender's timeline): wheel = zoom round the mouse, ctrl / shift wheel or a sideways
+    // swipe = scroll, middle-drag (or alt-drag) = move, ctrl + middle-drag = zoom, Home / double-click the bar = all;
+    // the bar under the lanes: drag it to scroll, drag its ends to zoom. viewFrom / viewTo = fractions of the groove.
+    static constexpr int kScrollH = 10;
+    static constexpr int kSayH = 39;   // three rows: Ta / the k sounds / the low ones
+    double viewFrom = 0.0, viewTo = 1.0;
+    enum class ViewDrag { none, pan, zoom, bar, barStart, barEnd };
+    ViewDrag viewDrag = ViewDrag::none;
+    double dragFrom = 0.0, dragTo = 1.0;
+    double viewSpan() const { return juce::jmax (1.0e-4, viewTo - viewFrom); }
+    bool zoomed() const { return viewFrom > 1.0e-6 || viewTo < 1.0 - 1.0e-6; }
+    float xAt (double sec, juce::Rectangle<int> lanes) const
+    {
+        const double len = current != nullptr && current->length > 0.0 ? current->length : 1.0;
+        return (float) lanes.getX() + (float) lanes.getWidth() * (float) ((sec / len - viewFrom) / viewSpan());
+    }
+    double secAt (float x, juce::Rectangle<int> lanes) const
+    {
+        const double len = current != nullptr && current->length > 0.0 ? current->length : 1.0;
+        return (viewFrom + (double) (x - (float) lanes.getX()) / juce::jmax (1, lanes.getWidth()) * viewSpan()) * len;
+    }
+    // the smallest view: about one beat
+    double minSpan() const
+    {
+        if (current == nullptr || current->length <= 0.0) return 1.0;
+        return juce::jlimit (0.002, 1.0, (60.0 / juce::jmax (30.0, current->bpm)) / current->length);
+    }
+    void setView (double from, double span)
+    {
+        span = juce::jlimit (minSpan(), 1.0, span);
+        from = juce::jlimit (0.0, 1.0 - span, from);
+        viewFrom = from;
+        viewTo = from + span;
+        repaint (rollRect);
+    }
+    void zoomAround (float x, double factor)
+    {
+        const auto lanes = rollLanes();
+        const double at = juce::jlimit (0.0, 1.0, (double) (x - (float) lanes.getX()) / juce::jmax (1, lanes.getWidth()));
+        const double span = juce::jlimit (minSpan(), 1.0, viewSpan() * factor);
+        setView (viewFrom + at * viewSpan() - at * span, span);
+    }
+    // while playing zoomed in: when the playhead runs off the right, the view turns the page
+    void followPlayhead()
+    {
+        if (! zoomed() || current == nullptr || current->length <= 0.0 || proc.groovePlayer.nowPlaying() != current.get()) return;
+        const double f = proc.groovePlayer.position() / current->length;
+        if (f > viewTo || f < viewFrom) setView (f - 0.05 * viewSpan(), viewSpan());
+    }
+
+    static juce::Colour sayRowColour (int row)
+    {
+        return row == 0 ? juce::Colour (0xffffb347) : row == 1 ? juce::Colour (0xff5ad1c4) : juce::Colour (0xffb59cff);
+    }
+    void drawScrollBar (juce::Graphics& g, juce::Rectangle<int> bar) const
+    {
+        g.setColour (Colours::text.withAlpha (0.06f));
+        g.fillRoundedRectangle (bar.toFloat(), 4.0f);
+        const auto thumb = juce::Rectangle<float> ((float) bar.getX() + (float) bar.getWidth() * (float) viewFrom, (float) bar.getY(),
+                                                   juce::jmax (8.0f, (float) bar.getWidth() * (float) viewSpan()), (float) bar.getHeight());
+        g.setColour (zoomed() ? Colours::accent2.withAlpha (0.7f) : Colours::text.withAlpha (0.18f));
+        g.fillRoundedRectangle (thumb, 4.0f);
+        g.setColour (Colours::lcd.withAlpha (0.8f));   // the ends: drag to zoom
+        g.fillRect (thumb.getX() + 2.0f, thumb.getY() + 2.0f, 2.0f, thumb.getHeight() - 4.0f);
+        g.fillRect (thumb.getRight() - 4.0f, thumb.getY() + 2.0f, 2.0f, thumb.getHeight() - 4.0f);
+        // where the playhead is, on the bar
+        if (current != nullptr && current->length > 0.0 && proc.groovePlayer.nowPlaying() == current.get())
+        {
+            g.setColour (Colours::accent);
+            g.drawVerticalLine (bar.getX() + (int) ((float) bar.getWidth() * (float) (proc.groovePlayer.position() / current->length)),
+                                (float) bar.getY(), (float) bar.getBottom());
+        }
     }
 
     // the selected groove's notes: one lane per drum, named after the pad that plays it
@@ -1999,8 +2175,10 @@ private:
         }
         auto r = area.reduced (8);
         auto head = r.removeFromTop (16);
+        const auto scrollBar = r.removeFromBottom (kScrollH).withLeft (r.getX() + kLabelW);
+        r.removeFromBottom (2);
         // the feet key (drawn with the kicks below) takes the right of the header, left of the Say toggle
-        auto footKey = head.withTrimmedRight ((sayButton.isVisible() ? 160 : 0) + (bigButton.isVisible() ? 96 : 0));
+        auto footKey = head.withTrimmedRight ((sayButton.isVisible() ? 160 : 0) + (speakButton.isVisible() ? 88 : 0) + (bigButton.isVisible() ? 96 : 0));
         footKey = footKey.removeFromRight (250);
         head.setRight (footKey.getX() - 6);
         g.setColour (Colours::text);
@@ -2019,7 +2197,7 @@ private:
         // konnakol: a lane under the notes with what is said on each stroke (generated grooves only)
         const bool spoken = sayButton.getToggleState()
                             && std::any_of (current->events.begin(), current->events.end(), [] (const perc::GrooveSeq::Event& e) { return e.say != nullptr; });
-        auto sayLane = spoken ? r.removeFromBottom (18) : juce::Rectangle<int>();
+        auto sayLane = spoken ? r.removeFromBottom (kSayH) : juce::Rectangle<int>();
         auto lanes = r;
         auto labels = lanes.removeFromLeft (labelW);
         const float laneH = (float) lanes.getHeight() / (float) juce::jmax (1, (int) notes.size());
@@ -2055,12 +2233,28 @@ private:
                 g.drawText (k == 0 ? "M" : "S", b, juce::Justification::centred, false);
             }
         }
+        if (spoken)   // the Say lane's name and its three rows' names, outside the scrolling part
+        {
+            g.setColour (Colours::dimText);
+            g.setFont (juce::FontOptions (10.0f));
+            g.drawText ("Say", labels.getX(), sayLane.getY(), labelW - 34, sayLane.getHeight(), juce::Justification::centredRight, true);
+            const char* rowName[3] { "Ta", "Ka", "Di" };
+            for (int k = 0; k < 3; ++k)
+            {
+                g.setColour (sayRowColour (k).withAlpha (0.6f));
+                g.drawText (rowName[k], labels.getRight() - 28, sayLane.getY() + k * sayLane.getHeight() / 3, 24, sayLane.getHeight() / 3,
+                            juce::Justification::centredRight, false);
+            }
+        }
+        drawScrollBar (g, scrollBar);
+        juce::Graphics::ScopedSaveState clipToTime (g);
+        g.reduceClipRegion (lanes.getX(), area.getY(), lanes.getWidth() + 1, area.getHeight());
         // bars and beats
         const double barSec = current->length / current->bars;
         for (int b = 0; b <= current->bars; ++b)
         {
             const double at = (size_t) b < current->barStarts.size() ? current->barStarts[(size_t) b] : b * barSec;
-            const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (at / current->length);
+            const float x = xAt (at, lanes);
             g.setColour (Colours::outline);
             g.drawVerticalLine ((int) x, (float) lanes.getY(), (float) lanes.getBottom());
         }
@@ -2068,7 +2262,8 @@ private:
         // changes: a ring round a hit you added, a cross where you took one out
         if (genMode && ! editing)
         {
-            const double toX = (double) lanes.getWidth() / (current->length * current->bpm / 60.0);   // px per quarter
+            const double toX = (double) lanes.getWidth() / (current->length * current->bpm / 60.0) / viewSpan();   // px per quarter
+            const double secPerQ = 60.0 / current->bpm;
             double at = 0.0;
             for (const auto& sec : shownSections())
             {
@@ -2078,13 +2273,13 @@ private:
                 {
                     g.setColour (Colours::text.withAlpha (0.05f));
                     for (double b = at; b < at + len - 1e-9; b += step)
-                        g.drawVerticalLine (lanes.getX() + (int) (b * toX), (float) lanes.getY(), (float) lanes.getBottom());
+                        g.drawVerticalLine ((int) xAt (b * secPerQ, lanes), (float) lanes.getY(), (float) lanes.getBottom());
                 }
                 for (const auto& ed : sec.edits)
                 {
                     const auto it = std::find (notes.begin(), notes.end(), ed.note);
                     if (it == notes.end()) continue;
-                    const float x = (float) (lanes.getX() + (at + ed.beat) * toX), y = (float) lanes.getY() + laneH * (float) (it - notes.begin()) + laneH * 0.5f;
+                    const float x = xAt ((at + ed.beat) * secPerQ, lanes), y = (float) lanes.getY() + laneH * (float) (it - notes.begin()) + laneH * 0.5f;
                     const float rr = juce::jlimit (3.0f, 7.0f, laneH * 0.45f);
                     g.setColour (Colours::accent);
                     if (ed.vel > 0.0f) g.drawEllipse (x - rr + 1.0f, y - rr, rr * 2.0f, rr * 2.0f, 1.5f);
@@ -2096,10 +2291,10 @@ private:
         for (const auto& e : current->events)
         {
             const auto lane = (size_t) (std::find (notes.begin(), notes.end(), e.note) - notes.begin());
-            const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (e.time / current->length);
+            const float x = xAt (e.time, lanes);
             const float y = (float) lanes.getY() + laneH * (float) lane;
             g.setColour (proc.laneHeard (e.note) ? Colours::accent2.withAlpha (0.35f + 0.65f * e.velocity) : Colours::dimText.withAlpha (0.25f));
-            g.fillRect (x, y + laneH * 0.15f, juce::jmax (2.0f, (float) lanes.getWidth() / 400.0f), laneH * 0.7f);
+            g.fillRect (x, y + laneH * 0.15f, juce::jmax (2.0f, (float) lanes.getWidth() / 400.0f / (float) viewSpan()), laneH * 0.7f);
         }
         // practice: your notes (green on time, yellow a bit off, red off; a grey ring = a note the groove hasn't there)
         if (practiceButton.getToggleState())
@@ -2109,7 +2304,7 @@ private:
             {
                 const auto it = std::find (notes.begin(), notes.end(), mk.lane);
                 if (it == notes.end()) continue;
-                const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (mk.t / current->length);
+                const float x = xAt (mk.t, lanes);
                 const float y = (float) lanes.getY() + laneH * (float) (it - notes.begin()) + laneH * 0.5f;
                 if (! mk.matched)
                 {
@@ -2164,7 +2359,7 @@ private:
             for (size_t i = 0; i < ks.size(); ++i)
             {
                 const auto lane = (size_t) (std::find (notes.begin(), notes.end(), kNotes[i]) - notes.begin());
-                const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (ks[i].t / current->length);
+                const float x = xAt (ks[i].t, lanes);
                 const float y = (float) lanes.getY() + laneH * (float) lane;
                 if (ks[i].left)
                 {
@@ -2200,7 +2395,7 @@ private:
         }
         if (cursorSec > 0.0 && cursorSec < current->length)
         {
-            const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (cursorSec / current->length);
+            const float x = xAt (cursorSec, lanes);
             g.setColour (Colours::text.withAlpha (0.8f));
             g.drawVerticalLine ((int) x, (float) lanes.getY() - 4.0f, (float) lanes.getBottom());
             juce::Path tri;
@@ -2216,7 +2411,7 @@ private:
             {
                 const double at = (size_t) bar < current->barStarts.size() ? current->barStarts[(size_t) bar] / current->length
                                                                            : (double) bar / current->bars;
-                const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) at;
+                const float x = xAt (at * current->length, lanes);
                 g.setColour (Colours::accent.withAlpha (0.7f));
                 g.drawVerticalLine ((int) x, (float) lanes.getY(), (float) lanes.getBottom());
                 bar += song[(size_t) i].bars;
@@ -2225,34 +2420,45 @@ private:
         const bool playingThis = proc.groovePlayer.nowPlaying() == current.get();
         if (spoken)
         {
-            // each syllable once per time; skipped where they would overlap; the one being played now lit up
-            const int sayX = lanes.getX();
-            g.setColour (Colours::dimText);
-            g.setFont (juce::FontOptions (10.0f));
-            g.drawText ("Say", labels.getX(), sayLane.getY(), labelW - 6, sayLane.getHeight(), juce::Justification::centredRight, true);
+            // each syllable once per time, in its row (Ta on top, the k sounds, the low ones); skipped where it would
+            // overlap the one before in the same row; the one being said now lit up
             const double now = playingThis ? proc.groovePlayer.position() : -1.0;
             double lastTime = -1.0, nowTime = -1.0;
             for (const auto& e : current->events)
                 if (e.say != nullptr && e.time <= now) nowTime = e.time;
-            float lastRight = -1e9f;
+            float lastRight[3] { -1e9f, -1e9f, -1e9f };
+            const float rowH = (float) sayLane.getHeight() / 3.0f;
+            for (int k = 1; k < 3; ++k)
+            {
+                g.setColour (Colours::text.withAlpha (0.05f));
+                g.drawHorizontalLine (sayLane.getY() + (int) (rowH * (float) k), (float) lanes.getX(), (float) lanes.getRight());
+            }
             for (const auto& e : current->events)
             {
                 if (e.say == nullptr || std::abs (e.time - lastTime) < 1e-4) continue;
                 lastTime = e.time;
-                const float x = (float) sayX + (float) lanes.getWidth() * (float) (e.time / current->length);
+                const float x = xAt (e.time, lanes);
+                if (x < (float) lanes.getX() - 30.0f || x > (float) lanes.getRight()) continue;
+                const int row = konnakol::rowOf (e.say);
                 const bool lit = std::abs (e.time - nowTime) < 1e-4;
                 const juce::String txt (e.say);
                 const float w = (float) txt.length() * 6.5f + 2.0f;
-                if (x < lastRight && ! lit) continue;
-                g.setColour (lit ? Colours::accent : txt == "Ta" ? Colours::text : Colours::dimText);
-                g.setFont (juce::FontOptions (lit ? 12.0f : 10.0f, lit ? juce::Font::bold : juce::Font::plain));
-                g.drawText (txt, juce::Rectangle<float> (x, (float) sayLane.getY(), w + 8.0f, (float) sayLane.getHeight()), juce::Justification::centredLeft, false);
-                lastRight = x + w;
+                if (x < lastRight[row] && ! lit) continue;
+                const auto box = juce::Rectangle<float> (x, (float) sayLane.getY() + rowH * (float) row, w + 8.0f, rowH);
+                if (lit)
+                {
+                    g.setColour (sayRowColour (row));
+                    g.fillRoundedRectangle (box.withWidth (w + 4.0f).translated (-2.0f, 0.0f).reduced (0.0f, 1.0f), 3.0f);
+                }
+                g.setColour (lit ? Colours::lcd : sayRowColour (row));
+                g.setFont (juce::FontOptions (juce::jmin (11.0f, rowH - 1.0f), lit ? juce::Font::bold : juce::Font::plain));
+                g.drawText (txt, box, juce::Justification::centredLeft, false);
+                lastRight[row] = x + w;
             }
         }
         if (playingThis)
         {
-            const float x = (float) lanes.getX() + (float) lanes.getWidth() * (float) (proc.groovePlayer.position() / current->length);
+            const float x = xAt (proc.groovePlayer.position(), lanes);
             g.setColour (Colours::accent);
             g.drawVerticalLine ((int) x, (float) lanes.getY(), (float) lanes.getBottom());
         }
@@ -2274,7 +2480,7 @@ private:
     juce::ComboBox styleBox, barsBox, fillBox, fillLenBox, cymBox, feelBox, sameBox, varyBox, partBox, stopsBox;
     juce::ToggleButton liveButton { "Live drummer" };
     juce::ToggleButton dynamicsButton { "Part dynamics" }, perDrum { "Drag: one track per drum" };
-    juce::ToggleButton sayButton { "Say it (konnakol)" };
+    juce::ToggleButton sayButton { "Say it (konnakol)" }, speakButton { "Out loud" };
     juce::ComboBox timeFeelBox, crescBox, polyBox, polyVoiceBox;
     static constexpr float kCresc[] { 0.0f, 0.5f, 1.0f, -0.5f, -1.0f };
     juce::TextButton followButton { "Kick follows the band..." };
