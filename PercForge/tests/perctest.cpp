@@ -1582,6 +1582,23 @@ static void testSynthWithoutSamples()
     check (db > -60.0, "synth 0 with no samples still sounds (dB)", db);
 }
 
+// konnakol for notes as they come: 16ths = Ta Ka Di Mi, triplets = Ta Ki Ta, a late 16th still counted, a kick under a hat = one
+static void testLiveKonnakol()
+{
+    auto said = [] (std::initializer_list<double> beats)
+    {
+        beatgen::LiveCounter c;
+        std::string out;
+        for (double b : beats)
+            if (const char* s = c.at (b, 0.06)) out += std::string (s) + " ";
+        return out;
+    };
+    check (said ({ 0.0, 0.25, 0.5, 0.75, 1.0 }) == "Ta Ka Di Mi Ta ", "live konnakol: 16ths");
+    check (said ({ 0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0 }) == "Ta Ki Ta Ta ", "live konnakol: triplets");
+    check (said ({ 0.0, 0.01, 0.27, 0.98 }) == "Ta Ka Ta ", "live konnakol: loose timing, one stroke under another");
+    check (said ({ 0.0, 0.125, 0.25, 0.375 }) == "Ta Ka Di Mi ", "live konnakol: 32nds");
+}
+
 // konnakol out loud: every syllable sounds, none clips, all about as loud (within 4 dB)
 static void testKonnakolVoice()
 {
@@ -1752,6 +1769,7 @@ int main()
     testToneRings();
     testSynthWithoutSamples();
     testKonnakolVoice();
+    testLiveKonnakol();
     testRecordedVoice();
     testHatPedal();
     testKickPunch();

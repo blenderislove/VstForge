@@ -562,6 +562,7 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     };
 
     bool songPlaying = false, recording = false;
+    double blockPpq = -1.0;   // the song position at this block's start (quarters), -1 = none
     if (auto* ph = getPlayHead())
         if (const auto pos = ph->getPosition())
         {
@@ -569,6 +570,8 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 hostBpm.store (*bpm);
             songPlaying = pos->getIsPlaying();
             recording = pos->getIsRecording();
+            if (songPlaying && pos->getPpqPosition().hasValue() && pos->getBpm().hasValue())
+                blockPpq = *pos->getPpqPosition();
             // the hits heard for "kick follows the band", as host quarter notes
             const auto ppq = pos->getPpqPosition();
             if (listenCount > 0 && songPlaying && ppq.hasValue() && pos->getBpm().hasValue())
@@ -637,6 +640,37 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             evs[(size_t) ne++] = { when, 2, mapped >= 0 ? mapped : inNote, 0.0f };
         }
     }
+    // konnakol for the notes you send (no groove previewing): counted inside the song's beat while it plays, else
+    // from the first note after a pause (that one = Ta) at the song's tempo
+    if (numPlayed > 0 && groovePlayer.audioSeq() == nullptr)
+    {
+        const double sr = getSampleRate(), bpm = hostBpm.load() > 20.0 ? hostBpm.load() : 120.0;
+        const double qps = bpm / 60.0 / sr;   // quarters a sample
+        const float lvl = speakLevel.load (std::memory_order_relaxed);
+        const double nowMs = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < numPlayed; ++i)
+        {
+            const int when = played[(size_t) i][0];
+            const double t = liveClock + when;
+            if (blockPpq < 0.0 && (t - liveLast) * qps > 2.0) { livePhrase = t; liveCounter.reset(); }
+            liveLast = t;
+            const double beat = blockPpq >= 0.0 ? blockPpq + when * qps : (t - livePhrase) * qps;
+            if (const char* say = liveCounter.at (beat, 0.03 * sr * qps))
+            {
+                const int w = liveSayWrite.load (std::memory_order_relaxed);
+                liveSayRing[(size_t) (w % kLiveSayRing)] = { nowMs + when / sr * 1000.0, say };
+                liveSayWrite.store (w + 1, std::memory_order_release);
+                if (lvl > 0.0f)
+                {
+                    const float vel = (float) played[(size_t) i][2] * 0.001f;
+                    const float syl = (float) juce::jlimit (0.08, 0.24, 0.5 * 60.0 / bpm);
+                    speaker.say (say, when, syl, lvl * (0.6f + 0.4f * vel), vel > 0.8f);
+                }
+            }
+        }
+    }
+    liveClock += numSamples;
+
     {
         std::array<perc::GroovePlayer::Hit, 512> grooveHits;
         if (jam.listening.load())   // the jam keeps the groove on the tempo it hears (the ear has heard this block)

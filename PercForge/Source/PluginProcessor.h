@@ -254,6 +254,12 @@ public:
     }
     // konnakol said out loud with the groove (the Grooves page's "Out loud"): level 0 = silent
     std::atomic<float> speakLevel { 0.0f };
+    // konnakol for the notes you send (a MIDI track, an e-drum) while no groove previews: when (Time ms) + syllable,
+    // read by the editor for the strip over the kit
+    struct LiveSay { double ms; const char* say; };
+    static constexpr int kLiveSayRing = 64;
+    std::array<LiveSay, kLiveSayRing> liveSayRing {};
+    std::atomic<int> liveSayWrite { 0 };
     std::atomic<double> hostBpm { 0.0 };   // the song's tempo (0 = the host has none), for the beat generator
     // the processor keeps every sequence handed to the player until the audio thread has let go of it
     void playGroove (std::shared_ptr<perc::GrooveSeq> seq, double fromSeconds = 0.0)
@@ -300,6 +306,8 @@ public:
 
 private:
     konnakol::Speaker speaker;
+    beatgen::LiveCounter liveCounter;          // audio thread
+    double liveClock = 0.0, livePhrase = -1.0e9, liveLast = -1.0e9;   // samples: free time when the song is stopped
     std::vector<std::unique_ptr<konnakol::Recorded>> voiceSets;
     std::atomic<bool> voiceAsked { false };
     std::vector<float> speakBuf;

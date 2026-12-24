@@ -98,6 +98,41 @@ inline const char* konnakolWord (int n, int i)
     if (n < 1 || n > 9 || i < 0) return nullptr;
     return w[n][i % n];
 }
+// Konnakol for notes as they come (a MIDI track, an e-drum): each stroke counted inside its beat like a file's, but
+// without knowing the rest of the beat, so the grid (16ths, triplets, 32nds, sextuplets) is the simplest one this
+// stroke sits on, the beat's earlier grid first. Real-time safe.
+struct LiveCounter
+{
+    // beat = where the stroke falls in quarter notes; gap = the shortest time between two strokes, in quarters
+    // (closer ones are one stroke: a kick under a hat). nullptr = the same stroke as the last.
+    const char* at (double beat, double gap)
+    {
+        if (beat - lastBeat < gap && beat >= lastBeat) return nullptr;
+        lastBeat = beat;
+        int b = (int) std::floor (beat + 1.0e-3);
+        const double f = std::clamp (beat - b, 0.0, 0.9999);
+        int grid = 0;
+        double best = 1.0e9;
+        const int tryFirst = b == lastBeatIdx ? lastGrid : 0;
+        for (int g : { tryFirst, 4, 3, 8, 6 })
+        {
+            if (g == 0) continue;
+            const double err = std::abs (f * g - std::round (f * g)) / g;
+            if (err < 0.035) { grid = g; break; }   // the first (simplest) grid it sits on
+            if (err < best) { best = err; grid = g; }
+        }
+        int i = (int) std::lround (f * grid);
+        if (i >= grid) { i = 0; ++b; }   // just before the next beat: its Ta
+        lastBeatIdx = b;
+        lastGrid = grid;
+        return konnakolWord (grid, i);
+    }
+    void reset() { lastBeat = -1.0e9; lastBeatIdx = -1000000; lastGrid = 0; }
+
+private:
+    double lastBeat = -1.0e9;
+    int lastBeatIdx = -1000000, lastGrid = 0;
+};
 // the syllable for a step of a bar: counted inside its beat (or its odd-meter group), as a drummer would say it
 inline const char* konnakolAt (const std::vector<int>& pulses, int steps, int step)
 {

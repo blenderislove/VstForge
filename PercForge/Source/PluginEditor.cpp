@@ -622,6 +622,20 @@ void PercForgeEditor::timerCallback()
             kitView.setSayLine (std::move (line));
         }
         kitView.expectKicks (ahead);
+        // konnakol for the notes you send (a MIDI track, your e-drums) when no groove plays: the ones just said
+        if (proc.playingGroove() == nullptr && grooves.sayShown())
+        {
+            std::vector<DrumKitView::SayItem> line;
+            const double nowMs = juce::Time::getMillisecondCounterHiRes();
+            const int w = proc.liveSayWrite.load (std::memory_order_acquire);
+            for (int k = juce::jmax (0, w - PercForgeProcessor::kLiveSayRing + 1); k < w; ++k)
+            {
+                const auto& it = proc.liveSayRing[(size_t) (k % PercForgeProcessor::kLiveSayRing)];
+                const double dt = (it.ms - nowMs) * 0.001;
+                if (it.say != nullptr && dt > -0.8 && dt < 0.5) line.push_back ({ (float) dt, it.say });
+            }
+            kitView.setSayLine (std::move (line));
+        }
     }
     kitView.tick();
 
