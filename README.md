@@ -6,8 +6,8 @@ Free audio plugins for **Windows, macOS and Linux** (VST3, AU, LV2 and standalon
 
 ## PedalForge: guitar pedalboard
 
-The pedals a NAM capture or an IR can't do: 18 pedals (modulation, delay, reverb, wah, harmonizer, bass, slicer,
-step filter, arpeggiator, ...) in any order,
+The pedals a NAM capture or an IR can't do: 22 pedals (modulation, delay, reverb, wah, harmonizer, bass, slicer,
+step filter, arpeggiator, guitar synth, ring mod, bit crusher, freeze, ...) in any order,
 parallel paths, 8 snapshot footswitches, a strum tuner and an FX Loop that hosts your amp plugin (e.g. TONE3000).
 No latency of its own. It names the chord you play (in your tuning, power chords too), and the PLAYER screen has a
 guitarist who plays along with you: your strums, your chord shapes, your solos. [More](PedalForge/README.md)
@@ -15,9 +15,10 @@ guitarist who plays along with you: your strums, your chord shapes, your solos. 
 ![PedalForge](docs/screenshots/pedalforge.jpg)
 
 <p>
-<img src="docs/screenshots/pedalforge-rhythm.jpg" width="32%" alt="PedalForge rhythm pedals: Arpeggiator, Step Filter, Slicer">
-<img src="docs/screenshots/pedalforge-harmonizer.jpg" width="32%" alt="PedalForge Harmonizer, playing chords">
-<img src="docs/screenshots/pedalforge-tuner.jpg" width="32%" alt="PedalForge strum tuner">
+<img src="docs/screenshots/pedalforge-synth.jpg" width="24%" alt="PedalForge Synth and Lo-fi pedals: Guitar Synth, Ring Mod, Bit Crusher, Freeze">
+<img src="docs/screenshots/pedalforge-rhythm.jpg" width="24%" alt="PedalForge rhythm pedals: Arpeggiator, Step Filter, Slicer">
+<img src="docs/screenshots/pedalforge-harmonizer.jpg" width="24%" alt="PedalForge Harmonizer, playing chords">
+<img src="docs/screenshots/pedalforge-tuner.jpg" width="24%" alt="PedalForge strum tuner">
 </p>
 
 PLAYER: a guitarist plays what you play, the chord and where it sits on the neck underneath:
@@ -52,7 +53,10 @@ CHORDS: about 240 chord progressions in 20 styles, smooth voicings, played in ti
 
 Drums drawn as a real 3D kit with a drummer who plays along (the cymbals swing, the drums bounce) (32 pads with rimshots, chokes and more cymbals): generated kits, your own samples and
 multi-hit recordings, a Drum page with attack / hold / decay, punch, EQ and compressor (with a picture of what they
-do), a 6-bus mixer, and a Grooves page for your MIDI files. [More](PercForge/README.md)
+do), a 6-bus mixer, and a Grooves page for your MIDI files. Jam: the drummer listens to your guitar, finds the tempo
+and time signature and plays along (or counts you in). Konnakol: the spoken syllables of every stroke shown over the
+kit and said out loud, for grooves, MIDI tracks and your e-drums. Turn the camera, or let a director follow the action.
+[More](PercForge/README.md)
 
 ![PercForge](docs/screenshots/percforge.jpg)
 
@@ -61,7 +65,8 @@ Build kit: start from a ready kit or swap any piece from the free recorded packs
 ![PercForge Build kit page](docs/screenshots/percforge-kits.jpg)
 
 Grooves: the beat generator making a whole song (count-in, intro, verses, choruses, bridge, outro) to drag into your DAW;
-the drummer shape sets how it plays (busy, ghost notes, fills, swing, cymbals, loud; push, loose, hats):
+the drummer shape sets how it plays (busy, ghost notes, fills, swing, cymbals, loud; push, loose, hats), polyrhythms,
+undo, favourites, practice mode; here a konnakol groove with its syllables over the kit:
 
 ![PercForge Grooves page](docs/screenshots/percforge-grooves.jpg)
 
@@ -70,7 +75,7 @@ the drummer shape sets how it plays (busy, ghost notes, fills, swing, cymbals, l
 ## Download
 
 Get the file for your system and plugin format from **[Releases](../../releases)**, one per format, e.g.
-`VstForge-v1.6.0-Windows-VST3.zip` (most DAWs), `-LV2`, `-AU` (macOS: Logic, GarageBand), `-AAX-unsigned` (Pro Tools,
+`VstForge-v1.7.0-Windows-VST3.zip` (most DAWs), `-LV2`, `-AU` (macOS: Logic, GarageBand), `-AAX-unsigned` (Pro Tools,
 loads only once signed, see Licence), `-Standalone`, plus `VstForge-...-REAPER-scripts.zip`. Copy the plugins into
 place, then rescan plugins in your DAW (REAPER: Options > Preferences > Plug-ins > VST > Re-scan).
 
