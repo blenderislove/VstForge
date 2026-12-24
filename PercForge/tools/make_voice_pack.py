@@ -19,9 +19,13 @@ RATE = 48000
 
 
 def read_audio(path):
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
-                         check=True, capture_output=True).stdout
-    return np.frombuffer(raw, dtype=np.float32).copy()
+    if not os.path.isfile(path):
+        sys.exit(f"No file {path}: give the path of your recording (render it from REAPER first).")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+                       capture_output=True)
+    if r.returncode != 0:
+        sys.exit(f"ffmpeg could not read {path}:\n{r.stderr.decode(errors='replace').strip()}")
+    return np.frombuffer(r.stdout, dtype=np.float32).copy()
 
 
 def find_syllables(x, gap_s, floor_db):
