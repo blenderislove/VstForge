@@ -352,6 +352,12 @@ three rows so they're easy to tell apart: **Ta** on top, the k sounds (**Ka, Ki,
 (**Di, Mi, Na, Thom, Jo, Nu**) below, joined by a thin line like a melody; the one being said lights up. The Say lane
 under the notes uses the same three rows. **Out loud** (under it) adds a voice that says them with the groove. The first time, it downloads the recorded **Konnakol voice** (real spoken syllables, a plain and an accented take of each; the accented one on strong strokes) and uses the generated voice until then and for any syllable it lacks. It works for your MIDI files too: each stroke is counted inside its beat (Ta Ka Di Mi on 16ths, Ta Ki Ta on triplets, Ta Ka Di Mi Ta Ka Jo Nu on 32nds). It also counts the notes you send in, from a MIDI track or your e-drums, while no groove plays: with the song playing they are counted in its beat, with it stopped your first note after a pause is Ta.
 
+**Your own konnakol voice.** No recorded voice is online yet. Record yourself saying the ten syllables with a short
+pause between each, first plainly, then accented: `Ta Ka Ki Di Mi Gi Na Thom Jo Nu  Ta! Ka! Ki! Di! Mi! Gi! Na! Thom! Jo! Nu!`
+(any format; the plain ten alone works too). Then run `PercForge/tools/make_voice_pack.py take.wav`, and in PercForge
+use **Install from zip...** on the Build kit page with the `PercForge-konnakol-voice.zip` it made.
+
+
 ## Full screen notes
 
 **Full screen** on the notes picture (top right) spreads the lanes over the whole window, for a long song or a busy

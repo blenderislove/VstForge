@@ -1345,7 +1345,10 @@ bool PercForgeProcessor::installPack (juce::Thread& t, const juce::String& packI
                                                                                .withStatusCode (&status));
         if (in == nullptr || status >= 400)
         {
-            packFailed (packId, status == 404 ? name + " is not on the download server yet. If you have its zip, use \"Install from zip\"."
+            packFailed (packId, status == 404 && packId == kVoicePack
+                                  ? juce::String ("No recorded konnakol voice online yet, so the made-up voice speaks. To use your own: record the "
+                                                  "syllables once (see the README, make_voice_pack.py) and use \"Install from zip\".")
+                              : status == 404 ? name + " is not on the download server yet. If you have its zip, use \"Install from zip\"."
                               : status >= 400 ? "GitHub answered " + juce::String (status) + " for " + name + ". Try again later."
                                               : "Could not reach GitHub to download " + name + ". Check the internet connection.");
             return false;
