@@ -175,6 +175,8 @@ PercForgeEditor::PercForgeEditor (PercForgeProcessor& p)
     kitView.on3dShown = [this] (bool on) { proc.apvts.state.setProperty ("kit3d", on, nullptr); };
     kitView.onPlay = [this] { grooves.togglePlay(); };
     grooves.onBigRoll = [this] (bool) { resized(); repaint(); };
+    kitView.setKonnakol (grooves.konnakolShown(), grooves.konnakolAloud());
+    kitView.onKonnakol = [this] (bool shown, bool aloud) { grooves.setKonnakol (shown, aloud); };
     kitView.onViewChanged = [this]
     {
         proc.apvts.state.setProperty ("kitMulticam", kitView.isMulticam(), nullptr);

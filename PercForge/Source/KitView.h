@@ -145,6 +145,17 @@ public:
         });
         namesButton.setToggleState (true, juce::dontSendNotification);
         hitsButton.setToggleState (true, juce::dontSendNotification);
+        // konnakol: the syllables in a strip over the kit (and the Say lane), and a voice saying them
+        toggle (konnakolButton, "Konnakol: the South Indian rhythm syllables (Ta Ka Di Mi ...) of the groove, in a strip over the kit "
+                                "and a Say lane under the notes", [this]
+        {
+            speakButton.setVisible (konnakolButton.getToggleState());
+            if (onKonnakol) onKonnakol (konnakolButton.getToggleState(), speakButton.getToggleState());
+        });
+        toggle (speakButton, "A voice says the syllables with the groove", [this]
+        {
+            if (onKonnakol) onKonnakol (konnakolButton.getToggleState(), speakButton.getToggleState());
+        });
         toggle (view3dButton, "Draw the kit in 3D with the drummer (off: flat pads, nothing is drawn or animated, saves the computer's work)", [this]
         {
             set3dShown (view3dButton.getToggleState());
@@ -154,6 +165,14 @@ public:
         views.resize (1);
     }
 
+    // konnakol shown / said (from the saved settings); the buttons tell the editor through onKonnakol
+    std::function<void (bool shown, bool aloud)> onKonnakol;
+    void setKonnakol (bool shown, bool aloud)
+    {
+        konnakolButton.setToggleState (shown, juce::dontSendNotification);
+        speakButton.setToggleState (aloud, juce::dontSendNotification);
+        speakButton.setVisible (shown);
+    }
     bool is3dShown() const { return show3d; }
     // 3D off: the rendered images are let go, the animation timer stops and hits only flash the flat pads
     void set3dShown (bool on)
@@ -162,6 +181,7 @@ public:
         if (on == show3d) return;
         show3d = on;
         for (auto* b : { &drummerButton, &multicamButton, &namesButton, &hitsButton, &camButton }) b->setVisible (on);
+        speakButton.setVisible (konnakolButton.getToggleState());
         stopTimer();
         for (auto& v : views)
         {
@@ -330,6 +350,9 @@ public:
         namesButton.setBounds (multicamButton.getBounds().translated (0, 26));
         hitsButton.setBounds (namesButton.getBounds().translated (0, 26));
         camButton.setBounds (hitsButton.getBounds().translated (0, 26));
+        // konnakol stays with 3D off too (the strip is drawn over the flat pads): under the camera, or at the top
+        konnakolButton.setBounds (show3d ? camButton.getBounds().translated (0, 26) : drummerButton.getBounds());
+        speakButton.setBounds (konnakolButton.getBounds().translated (0, 26));
         playButton.setBounds (kitArea.getX() + 4, kitArea.getY() + 4, 96, 26);
         view3dButton.setBounds (kitArea.getX() + 104, kitArea.getY() + 4, 40, 26);
         // the starting view framed in the kit area; turning and zooming keep this scale and centre
@@ -503,6 +526,7 @@ private:
     struct Heard { int pad; float vel; double t; };
     std::vector<Heard> heard;   // the director's ears: the last couple of seconds of hits
     juce::TextButton camButton { "Camera" };
+    juce::TextButton konnakolButton { "Konnakol" }, speakButton { "Out loud" };
     juce::Rectangle<int> kitArea, buttonArea;
     bool dragging = false, dragOrbit = false, moved = false;
     juce::Point<float> downPos;

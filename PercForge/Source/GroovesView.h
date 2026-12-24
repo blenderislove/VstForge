@@ -123,7 +123,7 @@ public:
         {
             hiddenForBig.clear();
             for (auto* c : getChildren())
-                if (c != &bigButton && c != &sayButton && c != &speakButton && c != &zeroButton && c->isVisible()) { hiddenForBig.push_back (c); c->setVisible (false); }
+                if (c != &bigButton && c != &zeroButton && c->isVisible()) { hiddenForBig.push_back (c); c->setVisible (false); }
         }
         else
         {
@@ -295,6 +295,18 @@ public:
 
     // the drummer in the 3D view says the konnakol syllables too ("Say it" on, a generated groove)
     bool sayShown() const { return (genMode || jamMode) && sayButton.getToggleState(); }
+    bool konnakolShown() const { return sayButton.getToggleState(); }
+    bool konnakolAloud() const { return speakButton.getToggleState(); }
+    void setKonnakol (bool show, bool aloud)
+    {
+        sayButton.setToggleState (show, juce::dontSendNotification);
+        speakButton.setToggleState (aloud, juce::dontSendNotification);
+        settings->setValue ("showKonnakol", show);
+        settings->setValue ("speakKonnakol", aloud);
+        proc.speakLevel.store (show && aloud ? 0.7f : 0.0f);
+        resized();
+        repaint (rollRect);
+    }
 
     // Play / Stop: the generated groove, or the MIDI file picked in the list (also from the 3D kit's Play button)
     void togglePlay()
@@ -372,9 +384,7 @@ public:
         if (bigRoll)
         {
             rollRect = getLocalBounds().reduced (4);
-            sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
-            speakButton.setBounds (sayButton.getBounds().translated (-88, 0).withWidth (84));
-            bigButton.setBounds (speakButton.getBounds().translated (-96, 0).withWidth (88));
+            bigButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (88));
             zeroButton.setBounds (bigButton.getBounds().translated (-78, 0).withWidth (70));
             return;
         }
@@ -436,9 +446,7 @@ public:
         genRect = r.withHeight (genHeight());
         layoutGenerator (genRect.reduced (8));
         stepEditor.setBounds (rollRect);
-        sayButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (150));
-        speakButton.setBounds (sayButton.getBounds().translated (-88, 0).withWidth (84));
-        bigButton.setBounds (speakButton.getBounds().translated (-96, 0).withWidth (88));
+        bigButton.setBounds (rollRect.reduced (8).removeFromTop (18).removeFromRight (88));
         showMode();
     }
 
@@ -689,7 +697,7 @@ private:
         speakButton.setColour (juce::ToggleButton::textColourId, Colours::text);
         speakButton.setTooltip ("A voice says the konnakol syllables with the groove (konnakol styles)");
         speakButton.setToggleState (settings->getBoolValue ("speakKonnakol", false), juce::dontSendNotification);
-        proc.speakLevel.store (speakButton.getToggleState() ? 0.7f : 0.0f);
+        proc.speakLevel.store (speakButton.getToggleState() && sayButton.getToggleState() ? 0.7f : 0.0f);
         speakButton.onClick = [this]
         {
             settings->setValue ("speakKonnakol", speakButton.getToggleState());
@@ -1075,8 +1083,8 @@ private:
         for (auto* c : charControls()) c->setVisible (genMode && inView (c));
         moreButton.setVisible (genMode);
         stepEditor.setVisible (genMode && editing);
-        sayButton.setVisible ((genMode || jamMode) && ! editing);
-        speakButton.setVisible ((genMode || jamMode) && ! editing);
+        sayButton.setVisible (false);     // the 3D kit's Konnakol / Out loud buttons switch these
+        speakButton.setVisible (false);
         bigButton.setVisible (! editing);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &list, &filter, &openButton, &revealButton, &autoPlay })
             c->setVisible (! genMode && ! jamMode);
@@ -2178,7 +2186,7 @@ private:
         const auto scrollBar = r.removeFromBottom (kScrollH).withLeft (r.getX() + kLabelW);
         r.removeFromBottom (2);
         // the feet key (drawn with the kicks below) takes the right of the header, left of the Say toggle
-        auto footKey = head.withTrimmedRight ((sayButton.isVisible() ? 160 : 0) + (speakButton.isVisible() ? 88 : 0) + (bigButton.isVisible() ? 96 : 0));
+        auto footKey = head.withTrimmedRight (bigButton.isVisible() ? 96 : 0);
         footKey = footKey.removeFromRight (250);
         head.setRight (footKey.getX() - 6);
         g.setColour (Colours::text);

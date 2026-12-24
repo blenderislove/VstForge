@@ -347,10 +347,10 @@ playing, the view turns the page when the playhead runs off.
 
 ## Konnakol on screen and out loud
 
-With **Say it (konnakol)** on, the syllables run in a flat strip over the bottom of the 3D kit, past a "now" line, in
+With the 3D kit's **Konnakol** button on, the syllables run in a flat strip over the bottom of the 3D kit, past a "now" line, in
 three rows so they're easy to tell apart: **Ta** on top, the k sounds (**Ka, Ki, Gi**) in the middle, the low ones
 (**Di, Mi, Na, Thom, Jo, Nu**) below, joined by a thin line like a melody; the one being said lights up. The Say lane
-under the notes uses the same three rows. **Out loud** adds a voice that says them with the groove.
+under the notes uses the same three rows. **Out loud** (under it) adds a voice that says them with the groove.
 
 ## Full screen notes
 
