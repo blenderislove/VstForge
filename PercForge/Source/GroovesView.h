@@ -42,6 +42,38 @@ inline std::shared_ptr<perc::GrooveSeq> loadGroove (const juce::File& f)
     const double barSec = secPerQuarter * 4.0 * num / juce::jmax (1, den);
     seq->bars = juce::jmax (1, (int) std::ceil ((seq->events.back().time + 0.02) / barSec - 1.0e-6));
     seq->length = seq->bars * barSec;
+    // konnakol for a file too: each stroke counted inside its beat (Ta Ka Di Mi on 16ths, Ta Ki Ta on triplets,
+    // Ta Ka Di Mi Ta Ka Jo Nu on 32nds), the grid picked per beat by how well the strokes sit on it
+    {
+        size_t i = 0;
+        while (i < seq->events.size())
+        {
+            const int beat = (int) std::floor (seq->events[i].time / secPerQuarter + 1.0e-3);
+            size_t j = i;
+            std::vector<double> at;   // the beat's stroke positions 0..1
+            while (j < seq->events.size() && (int) std::floor (seq->events[j].time / secPerQuarter + 1.0e-3) == beat)
+            {
+                const double f = juce::jlimit (0.0, 0.9999, seq->events[j].time / secPerQuarter - beat);
+                if (at.empty() || f - at.back() > 0.03) at.push_back (f);
+                ++j;
+            }
+            int grid = 4;
+            double best = 1.0e9;
+            for (int g : { 4, 3, 8, 6 })
+            {
+                double worst = 0.0;
+                for (double f : at) worst = std::max (worst, std::abs (f * g - std::round (f * g)) / g);
+                if (worst < 0.04) { grid = g; best = worst; break; }   // the first (simplest) grid that fits
+                if (worst < best) { best = worst; grid = g; }
+            }
+            for (size_t k = i; k < j; ++k)
+            {
+                const double f = juce::jlimit (0.0, 0.9999, seq->events[k].time / secPerQuarter - beat);
+                seq->events[k].say = beatgen::konnakolWord (grid, (int) std::lround (f * grid) % grid);
+            }
+            i = j;
+        }
+    }
     return seq;
 }
 
@@ -294,7 +326,7 @@ public:
     }
 
     // the drummer in the 3D view says the konnakol syllables too ("Say it" on, a generated groove)
-    bool sayShown() const { return (genMode || jamMode) && sayButton.getToggleState(); }
+    bool sayShown() const { return sayButton.getToggleState(); }
     bool konnakolShown() const { return sayButton.getToggleState(); }
     bool konnakolAloud() const { return speakButton.getToggleState(); }
     void setKonnakol (bool show, bool aloud)
