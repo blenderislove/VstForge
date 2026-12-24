@@ -336,6 +336,7 @@ public:
         settings->setValue ("showKonnakol", show);
         settings->setValue ("speakKonnakol", aloud);
         proc.speakLevel.store (show && aloud ? 0.7f : 0.0f);
+        if (show && aloud) proc.wantVoice();   // the recorded voice: loaded, or downloaded the first time
         resized();
         repaint (rollRect);
     }
@@ -353,6 +354,8 @@ public:
     {
         trigStrip.tick();
         followPlayhead();
+        // Out loud on but the recorded voice not here (a kit was loading, or no connection): ask again now and then
+        if (proc.speakLevel.load() > 0.0f && ++voiceRetry % 1800 == 0) proc.wantVoice();
         if (proc.practiceOn.load()) readPractice();
         const bool playing = proc.groovePlayer.nowPlaying() != nullptr;
         playButton.setButtonText (playing ? "Stop" : "Play");
@@ -730,6 +733,7 @@ private:
         speakButton.setTooltip ("A voice says the konnakol syllables with the groove (konnakol styles)");
         speakButton.setToggleState (settings->getBoolValue ("speakKonnakol", false), juce::dontSendNotification);
         proc.speakLevel.store (speakButton.getToggleState() && sayButton.getToggleState() ? 0.7f : 0.0f);
+        if (speakButton.getToggleState() && sayButton.getToggleState()) proc.wantVoice();
         speakButton.onClick = [this]
         {
             settings->setValue ("speakKonnakol", speakButton.getToggleState());
@@ -2730,6 +2734,7 @@ private:
     std::vector<Mark> marks;
     std::map<int, std::deque<float>> laneMs;   // lane note -> your last offsets (ms, + = late)
     double practiceZeroMs = 0.0;
+    int voiceRetry = 0;
     std::deque<std::shared_ptr<perc::GrooveSeq>> practiceSeqs;
 
     // ---------------------------------------------------------------- the character view (drummer shape + sliders)

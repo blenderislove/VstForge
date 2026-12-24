@@ -209,7 +209,11 @@ public:
     struct DownloadInfo { juce::String packId; juce::int64 got = 0, total = 0; double bytesPerSec = 0.0; };
     DownloadInfo getDownloadInfo() const;                    // packId empty = nothing downloading
     juce::String getPackError (const juce::String& packId) const;   // why the last try failed, empty = no failure
-    void downloadPack (const juce::String& packId);         // folder id ("bigrusty", "bigrusty-full")
+    void downloadPack (const juce::String& packId);
+    // the recorded konnakol voice (pack "konnakol-voice" on the kits release): loaded, or downloaded first
+    static constexpr const char* kVoicePack = "konnakol-voice";
+    void wantVoice();
+    bool loadVoice();         // folder id ("bigrusty", "bigrusty-full")
     bool removePack (const juce::String& packId);
     void installPacksFromZips (const juce::Array<juce::File>& zips);   // PercForge-<pack>.zip files from anywhere (offline install)
     void cancelKitJob();
@@ -296,6 +300,8 @@ public:
 
 private:
     konnakol::Speaker speaker;
+    std::vector<std::unique_ptr<konnakol::Recorded>> voiceSets;
+    std::atomic<bool> voiceAsked { false };
     std::vector<float> speakBuf;
     static constexpr int kPracticeRing = 512;
     std::array<PracticeHit, kPracticeRing> practiceRing {};

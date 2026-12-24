@@ -1603,6 +1603,30 @@ static void testKonnakolVoice()
     check (lo > -30.0 && hi - lo < 4.0 && peak < 1.0f, "konnakol syllables: level spread (dB)", hi - lo);
 }
 
+// the recorded voice: a take plays for its syllable (cut when the next stroke comes), the synth covers the others
+static void testRecordedVoice()
+{
+    auto set = std::make_unique<konnakol::Recorded>();
+    set->normal[0].rate = 48000.0;
+    for (int i = 0; i < 24000; ++i) set->normal[0].s.push_back (0.5f * std::sin (0.05f * (float) i));
+    set->normal[0].s.push_back (0.0f);
+    konnakol::Speaker sp;
+    sp.prepare (44100.0);
+    sp.setRecorded (set.get());
+    std::vector<float> o (44100, 0.0f);
+    sp.say ("Ta", 0, 0.1f, 1.0f);
+    sp.render (o.data(), (int) o.size());
+    int last = 0;
+    for (int i = 0; i < (int) o.size(); ++i) if (std::abs (o[(size_t) i]) > 1e-4f) last = i;
+    // 0.1 s gap -> plays 0.16 s (1.6x), then a 20 ms fade: gone by ~0.17 s, though the take is 0.5 s long
+    check (last > 4400 && last < 8000, "recorded take: cut when the next stroke comes (samples)", last);
+    std::fill (o.begin(), o.end(), 0.0f);
+    sp.say ("Ka", 0, 0.2f, 1.0f);   // no take for Ka: the synthesised one
+    sp.render (o.data(), (int) o.size());
+    double e = 0; for (float x : o) e += x * x;
+    check (e > 1.0, "no take for a syllable: the generated voice says it", e);
+}
+
 static void testCharacter()
 {
     using namespace beatgen;
@@ -1728,6 +1752,7 @@ int main()
     testToneRings();
     testSynthWithoutSamples();
     testKonnakolVoice();
+    testRecordedVoice();
     testHatPedal();
     testKickPunch();
     testCymbalSpots();

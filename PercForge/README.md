@@ -350,7 +350,7 @@ playing, the view turns the page when the playhead runs off.
 With the 3D kit's **Konnakol** button on, the syllables run in a flat strip over the bottom of the 3D kit, past a "now" line, in
 three rows so they're easy to tell apart: **Ta** on top, the k sounds (**Ka, Ki, Gi**) in the middle, the low ones
 (**Di, Mi, Na, Thom, Jo, Nu**) below, joined by a thin line like a melody; the one being said lights up. The Say lane
-under the notes uses the same three rows. **Out loud** (under it) adds a voice that says them with the groove. It works for your MIDI files too: each stroke is counted inside its beat (Ta Ka Di Mi on 16ths, Ta Ki Ta on triplets, Ta Ka Di Mi Ta Ka Jo Nu on 32nds).
+under the notes uses the same three rows. **Out loud** (under it) adds a voice that says them with the groove. The first time, it downloads the recorded **Konnakol voice** (real spoken syllables, a plain and an accented take of each; the accented one on strong strokes) and uses the generated voice until then and for any syllable it lacks. It works for your MIDI files too: each stroke is counted inside its beat (Ta Ka Di Mi on 16ths, Ta Ki Ta on triplets, Ta Ka Di Mi Ta Ka Jo Nu on 32nds).
 
 ## Full screen notes
 

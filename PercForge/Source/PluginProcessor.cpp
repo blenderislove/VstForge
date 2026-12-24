@@ -665,7 +665,7 @@ void PercForgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 if (const auto& gh = grooveHits[(size_t) i]; gh.say != nullptr && gh.offset - lastOffset > 64)
                 {
                     lastOffset = gh.offset;
-                    speaker.say (gh.say, gh.offset, syl, lvl * (0.6f + 0.4f * gh.velocity));
+                    speaker.say (gh.say, gh.offset, syl, lvl * (0.6f + 0.4f * gh.velocity), gh.velocity > 0.8f);
                 }
         }
         for (int i = 0; i < numGrooveHits && ne < (int) evs.size(); ++i)
@@ -1272,6 +1272,7 @@ namespace
 {
     juce::String packDisplayName (const juce::String& packId)
     {
+        if (packId == PercForgeProcessor::kVoicePack) return "Konnakol voice";
         const bool full = packId.endsWith ("-full");
         const auto* info = realkits::findPack (full ? packId.dropLastCharacters (5) : packId);
         return (info != nullptr ? juce::String (info->name) : packId) + (full ? " Full" : "");
@@ -1414,6 +1415,52 @@ bool PercForgeProcessor::unpackPack (const juce::String& packId, const juce::Str
     return true;
 }
 
+// The recorded konnakol voice: read its takes (message thread or the kit job's thread), then hand them to the speaker.
+// Sets are kept until the plugin closes, so the audio thread never plays a freed one.
+bool PercForgeProcessor::loadVoice()
+{
+    const auto dir = realkits::folderFor (kVoicePack);
+    if (! dir.getChildFile ("pack.json").existsAsFile()) return false;
+    auto set = std::make_unique<konnakol::Recorded>();
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    int found = 0;
+    for (int i = 0; i < konnakol::kSyllables; ++i)
+        for (int loud = 0; loud < 2; ++loud)
+        {
+            const auto f = dir.getChildFile (juce::String (konnakol::kSyllableNames[i]) + (loud ? "_loud" : "") + ".wav");
+            std::unique_ptr<juce::AudioFormatReader> r (fm.createReaderFor (f));
+            if (r == nullptr || r->lengthInSamples < 16) continue;
+            juce::AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&b, 0, b.getNumSamples(), 0, true, true);
+            auto& take = loud ? set->loud[i] : set->normal[i];
+            take.rate = r->sampleRate;
+            take.s.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
+            take.s.push_back (0.0f);   // one past the end for the interpolation
+            ++found;
+        }
+    if (found == 0) return false;
+    const juce::ScopedLock sl (kitLock);
+    voiceSets.push_back (std::move (set));
+    speaker.setRecorded (voiceSets.back().get());
+    return true;
+}
+
+void PercForgeProcessor::wantVoice()
+{
+    if (speaker.hasRecorded() || voiceAsked.exchange (true)) return;
+    if (loadVoice()) return;
+    // not here yet: download it like a kit (the generated voice speaks meanwhile); a kit loading now = ask again later
+    if (isKitBusy()) { voiceAsked.store (false); return; }
+    startKitJob ([this] (juce::Thread& t)
+    {
+        if (installPack (t, kVoicePack) && loadVoice())
+            setKitStatus (realkits::Stage::done, "The konnakol voice is installed.");
+        else
+            voiceAsked.store (false);   // try again next time
+    });
+}
+
 void PercForgeProcessor::downloadPack (const juce::String& packId)
 {
     startKitJob ([this, packId] (juce::Thread& t)
@@ -1446,7 +1493,7 @@ void PercForgeProcessor::installPacksFromZips (const juce::Array<juce::File>& zi
             id = id.substring (10);
         id = id.toLowerCase();
         const auto plain = id.endsWith ("-full") ? id.dropLastCharacters (5) : id;
-        if (realkits::findPack (plain) == nullptr)
+        if (realkits::findPack (plain) == nullptr && id != kVoicePack)   // the konnakol voice is a pack too
         {
             setKitStatus (realkits::Stage::failed, zip.getFileName() + " is not one of PercForge's packs (expected a name like PercForge-bigrusty.zip).");
             return;
@@ -1460,6 +1507,7 @@ void PercForgeProcessor::installPacksFromZips (const juce::Array<juce::File>& zi
         for (int i = 0; i < ids.size() && ! t.threadShouldExit(); ++i)
             if (unpackPack (ids[i], packDisplayName (ids[i]), files[i]))
                 ++done;
+        if (ids.contains (kVoicePack)) { voiceAsked.store (false); juce::MessageManager::callAsync ([this] { if (speakLevel.load() > 0.0f) wantVoice(); }); }
         if (done == ids.size())
             setKitStatus (realkits::Stage::done, (done == 1 ? packDisplayName (ids[0]) + " is" : juce::String (done) + " packs are")
                                                      + " installed. Pick a starting kit or any piece above.");

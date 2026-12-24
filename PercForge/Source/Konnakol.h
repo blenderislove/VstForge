@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
+#include <atomic>
+#include <vector>
 
 namespace konnakol
 {
@@ -77,7 +79,7 @@ class Voice
 {
 public:
     void prepare (double sampleRate) { sr = (float) sampleRate; t = -1.0f; }
-    bool busy() const { return t >= 0.0f || delay > 0; }
+    bool busy() const { return pending || t >= 0.0f; }   // (a syllable waiting to start counts)
 
     // say a syllable `delaySamples` from now, lasting about `seconds` (the gap to the next stroke), at `level`
     void start (const char* syllable, int delaySamples, float seconds, float level)
@@ -167,23 +169,109 @@ private:
     }
 };
 
-// a few voices, so a fast run of syllables doesn't cut each one off
+// ---- a recorded voice (the "Konnakol voice" pack): one take per syllable, and a louder one for accents
+inline constexpr int kSyllables = 10;
+inline const char* const kSyllableNames[kSyllables] { "Ta", "Ka", "Ki", "Di", "Mi", "Gi", "Na", "Thom", "Jo", "Nu" };
+inline int syllableIndex (const char* s)
+{
+    if (s == nullptr) return -1;
+    for (int i = 0; i < kSyllables; ++i)
+    {
+        const char* a = kSyllableNames[i];
+        const char* b = s;
+        while (*a != 0 && *b != 0 && ((*a | 0x20) == (*b | 0x20))) { ++a; ++b; }
+        if (*a == 0 && *b == 0) return i;
+    }
+    return -1;
+}
+struct Take { std::vector<float> s; double rate = 48000.0; bool empty() const { return s.empty(); } };
+struct Recorded { Take normal[kSyllables], loud[kSyllables]; };
+
+// plays one recorded take: from its start, cut (with a short fade) when the next stroke comes
+class TakeVoice
+{
+public:
+    void prepare (double sampleRate) { sr = sampleRate; take = nullptr; }
+    bool busy() const { return take != nullptr; }
+    void start (const Take* t, int delaySamples, float seconds, float level)
+    {
+        take = t;
+        pos = 0.0;
+        delay = std::max (0, delaySamples);
+        gain = level;
+        step = t->rate / sr;
+        // let it ring a little past the next stroke, but not over the one after
+        stopAt = std::min ((double) t->s.size(), std::max (0.12, 1.6 * (double) seconds) * t->rate);
+    }
+    void render (float* out, int n)
+    {
+        if (take == nullptr) return;
+        const auto& s = take->s;
+        const double fade = 0.02 * take->rate;
+        for (int i = 0; i < n; ++i)
+        {
+            if (delay > 0) { --delay; continue; }
+            if (pos + 1.0 >= stopAt) { take = nullptr; return; }
+            const size_t k = (size_t) pos;
+            const float f = (float) (pos - (double) k);
+            float v = s[k] + (s[k + 1] - s[k]) * f;
+            if (pos > stopAt - fade) v *= (float) ((stopAt - pos) / fade);
+            out[i] += gain * v;
+            pos += step;
+        }
+    }
+
+private:
+    const Take* take = nullptr;
+    double sr = 48000.0, pos = 0.0, step = 1.0, stopAt = 0.0;
+    int delay = 0;
+    float gain = 1.0f;
+};
+
+// a few voices, so a fast run of syllables doesn't cut each one off; a recorded take where the voice pack has one,
+// else the synthesised syllable
 class Speaker
 {
 public:
-    void prepare (double sampleRate) { for (auto& v : voices) v.prepare (sampleRate); }
-    void say (const char* syllable, int delaySamples, float seconds, float level)
+    void prepare (double sampleRate)
     {
+        for (auto& v : voices) v.prepare (sampleRate);
+        for (auto& v : takes) v.prepare (sampleRate);
+    }
+    // the recorded voice (message thread; the set must stay alive while it may play)
+    void setRecorded (const Recorded* r) { recorded.store (r, std::memory_order_release); }
+    bool hasRecorded() const { return recorded.load() != nullptr; }
+
+    void say (const char* syllable, int delaySamples, float seconds, float level, bool accent = false)
+    {
+        if (const auto* r = recorded.load (std::memory_order_acquire); r != nullptr)
+            if (const int i = syllableIndex (syllable); i >= 0)
+            {
+                const Take* t = accent && ! r->loud[i].empty() ? &r->loud[i] : ! r->normal[i].empty() ? &r->normal[i] : &r->loud[i];
+                if (! t->empty())
+                {
+                    auto& v = takes[nextTake];
+                    nextTake = (nextTake + 1) % kVoices;
+                    v.start (t, delaySamples, seconds, level * 0.8f);
+                    return;
+                }
+            }
         auto& v = voices[next];
         next = (next + 1) % kVoices;
         v.start (syllable, delaySamples, seconds, level);
     }
-    void render (float* out, int n) { for (auto& v : voices) if (v.busy()) v.render (out, n); }
+    void render (float* out, int n)
+    {
+        for (auto& v : voices) if (v.busy()) v.render (out, n);
+        for (auto& v : takes) if (v.busy()) v.render (out, n);
+    }
 
 private:
     static constexpr int kVoices = 3;
     Voice voices[kVoices];
-    int next = 0;
+    TakeVoice takes[kVoices];
+    int next = 0, nextTake = 0;
+    std::atomic<const Recorded*> recorded { nullptr };
 };
 } // namespace konnakol
 
