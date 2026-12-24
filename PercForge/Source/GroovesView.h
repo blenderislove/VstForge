@@ -53,8 +53,8 @@ inline std::shared_ptr<perc::GrooveSeq> loadGroove (const juce::File& f)
             std::vector<double> at;   // the beat's stroke positions 0..1
             while (j < seq->events.size() && (int) std::floor (seq->events[j].time / secPerQuarter + 1.0e-3) == beat)
             {
-                const double f = juce::jlimit (0.0, 0.9999, seq->events[j].time / secPerQuarter - beat);
-                if (at.empty() || f - at.back() > 0.03) at.push_back (f);
+                const double pos = juce::jlimit (0.0, 0.9999, seq->events[j].time / secPerQuarter - beat);
+                if (at.empty() || pos - at.back() > 0.03) at.push_back (pos);
                 ++j;
             }
             int grid = 4;
@@ -62,14 +62,14 @@ inline std::shared_ptr<perc::GrooveSeq> loadGroove (const juce::File& f)
             for (int g : { 4, 3, 8, 6 })
             {
                 double worst = 0.0;
-                for (double f : at) worst = std::max (worst, std::abs (f * g - std::round (f * g)) / g);
+                for (double pos : at) worst = std::max (worst, std::abs (pos * g - std::round (pos * g)) / g);
                 if (worst < 0.04) { grid = g; best = worst; break; }   // the first (simplest) grid that fits
                 if (worst < best) { best = worst; grid = g; }
             }
             for (size_t k = i; k < j; ++k)
             {
-                const double f = juce::jlimit (0.0, 0.9999, seq->events[k].time / secPerQuarter - beat);
-                seq->events[k].say = beatgen::konnakolWord (grid, (int) std::lround (f * grid) % grid);
+                const double pos = juce::jlimit (0.0, 0.9999, seq->events[k].time / secPerQuarter - beat);
+                seq->events[k].say = beatgen::konnakolWord (grid, (int) std::lround (pos * grid) % grid);
             }
             i = j;
         }
